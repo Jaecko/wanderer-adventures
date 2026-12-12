@@ -337,6 +337,10 @@ local function DrawParts(mode, current)
 			row.label:SetText(bad and Skin.Colorize(part[2], "bad") or part[2])
 			row.amount:SetText(bad and Skin.Colorize("-" .. Money(part[3]), "bad") or Money(part[3]))
 			local c = BAR[part[1]]
+			-- (gathered and repairs in the family's good and bad for the colour vision that needs them)
+			if W.ColorMode and W.ColorMode() ~= "normal" and (part[1] == "gather" or part[1] == "repair") then
+				c = Skin.COLORS[part[1] == "gather" and "good" or "bad"]
+			end
 			row.fill:SetColorTexture(c[1], c[2], c[3], 1)
 			local room = row.track:GetWidth()
 			row.fill:SetWidth(math.max(1, (room and room > 0 and room or 100) * math.min(1, part[3] / most)))
