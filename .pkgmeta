@@ -1,0 +1,14 @@
+# BigWigs packager: the zip is the addon folder "WandererAdventures", the changelog of the version is CHANGELOG.md
+# (written at each release from the full changelog).
+package-as: WandererAdventures
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - README.md
+
+# Shown on CurseForge: Wanderer Training needs Wanderer.
+required-dependencies:
+  - wanderer

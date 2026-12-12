@@ -1,0 +1,1312 @@
+local ADDON, ns = ...
+local L = ns.L
+
+-- The groups' window, drawn like the game's own group finder: three pages (dungeons, raids, quests and zones). On
+-- top, your role: three big round signs, the one chosen ringed in gold and ticked. Under it the place chosen, as a
+-- wide banner: its loading screen (cut, never stretched, fading into the dark), its name in gold, its levels, its
+-- groups and how many want you. Under it the places as small pictures (those at your level first, then those coming
+-- soon, greyed, the rest behind "All dungeons") and the search. Then the groups of the place chosen, a card each
+-- across the window: five round places (a member: the class's crest ringed in its color, the role in a medallion,
+-- the name under it, the leader crowned; free: dotted, the role missing; free for your role: ringed in gold, "You?"),
+-- the leader, the comment and language, the bosses already down, and Join (a private message ready to send, sent by
+-- you; then written, answered). Then the players alone, a line each, unfolded for their comment, with Invite. At the
+-- foot, quiet: the languages, Refresh and how old the results are, your listing, and the game's window. Nothing
+-- moves but the banner's picture, fading in when the place changes.
+
+local W = Wanderer
+local U = W and W.Util
+local Skin = W and W.Skin
+
+local WIDTH = 980
+local ROLE_SIZE, ROLE_GAP = 52, 70
+local BANNER_H, BANNER_ART = 124, 0.72 -- (its height; the share of its width the picture takes, on the right)
+local TILES, TILE_GAP, ARROW, TILE_H, SEARCH_W = 5, 8, 22, 60, 190
+local CARD_H, CARD_GAP = 118, 8
+local FACE, SLOT_W, DOTS = 46, 76, 16 -- (a member's round face; a place's column, its name under it; a free place's dots)
+local SOLO_H, SOLO_MORE, HEAD_H, NOTE_H = 30, 28, 36, 28
+local AGE_W = 260 -- (the age's room beside your listing)
+local LIST_H = 2 * (CARD_H + CARD_GAP) + 4
+local DARK = { 0.05, 0.04, 0.03 }
+-- (the game's pictures, each drawn only when the game has it: the leader's crown, the divider of its group lists)
+local CROWN, CROWN_FILE, ORNATE = "groupfinder-icon-leader", "Interface\\GroupFrame\\UI-Group-LeaderIcon", "perks-divider"
+-- (the first two: Wanderer's shared words; the carnet is the run book's page, Carnet.lua: no group search runs there)
+local PAGES = { { "dungeons", "DUNGEONS" }, { "raids", "RAIDS" }, { "quests", "TAB_QUESTS" }, { "carnet", "TAB_BOOK" } }
+local ICON = { TANK = "groupfinder-icon-role-large-tank", HEALER = "groupfinder-icon-role-large-heal", DAMAGER = "groupfinder-icon-role-large-dps" }
+local MICRO = { TANK = "groupfinder-icon-role-micro-tank", HEALER = "groupfinder-icon-role-micro-heal", DAMAGER = "groupfinder-icon-role-micro-dps" }
+-- (a game without the group finder's signs: the old icons of the same roles)
+local ROLE_FALLBACK = { TANK = "Interface\\Icons\\Ability_Defend", HEALER = "Interface\\Icons\\Spell_Holy_Heal", DAMAGER = "Interface\\Icons\\INV_Sword_04" }
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+
+local window, tabs, roleButtons, banner, tiles, arrows, list, bar, ageText, refreshButton, languageButton, mineText, signUp, languageCard, empty
+local searchParts, searchStates = {}, {} -- what the group search pages show and the carnet page hides (always there / drawn by their page)
+local tileW, listW, cardW
+local filter
+local query = "" -- (what is searched among the places, folded: see Util.Fold)
+local page = "dungeons"
+local chosen = {} -- page -> the place shown
+local picked = {} -- page -> the place the player clicked
+local tileStart = {} -- page -> the first place shown among the pictures
+local tileEntries, listEntries = {}, {}
+local unfolded = {} -- a player alone's listing -> its line unfolded
+local listOffset = 0
+local cards, solos, heads = {}, {}, {}
+
+local function Category() return ns.CATEGORIES[page] end
+function ns.RoleWord(role) return L["ROLE_" .. (role or "DAMAGER")] end
+
+-- Pieces ----------------------------------------------------------------------------------------------------------
+
+-- A role's sign on a texture: the game's group finder one, else the old icon cut round.
+local function RoleIcon(texture, role)
+	if ns.SetAtlas(texture, ICON[role]) then return end
+	texture:SetTexture(ROLE_FALLBACK[role])
+	texture:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+end
+
+-- A role's sign inside words.
+local function RoleMarkup(role, size)
+	local atlas = (ns.HasAtlas(MICRO[role]) and MICRO[role]) or (ns.HasAtlas(ICON[role]) and ICON[role])
+	if atlas then return ("|A:%s:%d:%d|a"):format(atlas, size, size) end
+	return ("|T%s:%d:%d:0:0:64:64:5:59:5:59|t"):format(ROLE_FALLBACK[role], size, size)
+end
+
+-- A round ground (a ring when something smaller lies on it).
+local function Disc(owner, size, layer, sublevel)
+	local disc = owner:CreateTexture(nil, layer or "BACKGROUND", nil, sublevel)
+	disc:SetSize(size, size)
+	disc:SetTexture(WHITE)
+	Skin.RoundMask(owner, disc)
+	return disc
+end
+
+-- A frame of two pixels around owner (its pieces shown together).
+local function Frame2(owner, role)
+	local lines = {}
+	for index, points in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+		local line = owner:CreateTexture(nil, "OVERLAY")
+		line:SetPoint(points[1])
+		line:SetPoint(points[2])
+		if index <= 2 then line:SetHeight(2) else line:SetWidth(2) end
+		line:SetColorTexture(Skin.RGB(role or "gold", 1))
+		lines[index] = line
+	end
+	function lines.Show(on) for _, line in ipairs(lines) do line:SetShown(on and true or false) end end
+	return lines
+end
+
+-- A name in its class's color.
+local function ClassName(name, class)
+	name = name and (name:gsub("%-.*$", "")) or L.UNKNOWN_NAME
+	local r, g, b = U.ClassColor(class)
+	if r then return U.Colorize(name, r, g, b) end
+	return name
+end
+
+-- A class's name in its color (a member whose name the game does not give).
+local function ClassWord(class)
+	local names = rawget(_G, "LOCALIZED_CLASS_NAMES_MALE")
+	local word = type(names) == "table" and class and names[class]
+	if type(word) ~= "string" then return nil end
+	local r, g, b = U.ClassColor(class)
+	return r and U.Colorize(word, r, g, b) or word
+end
+
+-- Each role's places, briefly: a raid's (too many to draw one by one), a player alone's roles.
+local function Places(entry)
+	local parts = {}
+	local size = entry.solo and 18 or 16
+	if entry.solo then
+		for _, role in ipairs(ns.ROLES) do
+			if entry.offers and entry.offers[role] then parts[#parts + 1] = RoleMarkup(role, size) end
+		end
+		return table.concat(parts, " ")
+	end
+	if not entry.taken then return Skin.Colorize("?", "muted") end
+	for _, role in ipairs(ns.ROLES) do
+		local taken, free = entry.taken[role] or 0, entry.free[role]
+		local words = free and (taken .. "/" .. (taken + free)) or tostring(taken)
+		parts[#parts + 1] = RoleMarkup(role, size) .. " " .. Skin.Colorize(words, free and free > 0 and "good" or "muted")
+	end
+	if (entry.unknown or 0) > 0 then parts[#parts + 1] = Skin.Colorize("?" .. entry.unknown, "warn") end
+	return table.concat(parts, "   ")
+end
+
+local function PlacesTip(entry)
+	if entry.solo then
+		local words = {}
+		for _, role in ipairs(ns.ROLES) do
+			if entry.offers and entry.offers[role] then words[#words + 1] = ns.RoleWord(role) end
+		end
+		return #words > 0 and L.OFFERS:format(table.concat(words, ", ")) or L.OFFERS_UNKNOWN
+	end
+	if not entry.taken then return L.PLACES_UNKNOWN end
+	local lines = {}
+	for _, role in ipairs(ns.ROLES) do
+		local free = entry.free[role]
+		lines[#lines + 1] = free and L.PLACES_LINE:format(ns.RoleWord(role), entry.taken[role] or 0, free)
+			or L.PLACES_LINE_TAKEN:format(ns.RoleWord(role), entry.taken[role] or 0)
+	end
+	if (entry.unknown or 0) > 0 then lines[#lines + 1] = L.PLACES_NO_ROLE:format(entry.unknown) end
+	return table.concat(lines, "\n")
+end
+
+-- The groups of a place with a free place for a role.
+local function Needing(bucket, role)
+	local count = 0
+	for _, entry in ipairs(bucket and bucket.groups or {}) do
+		if entry.free and (entry.free[role] or 0) > 0 then count = count + 1 end
+	end
+	return count
+end
+
+-- A small group's places one by one (nil: a raid's, or places the game does not give): the members by role, in
+-- their class's color when known, those whose role is not said, then the free places (yours first).
+local function Slots(entry, role, size)
+	if not entry.taken then return nil end
+	local roster, used, places = entry.roster or {}, {}, {}
+	local function Member(kind, wanted)
+		for index, member in ipairs(roster) do
+			if not used[index] and member.role == wanted then
+				used[index] = true
+				return { kind = kind, role = kind == "taken" and wanted or nil, class = member.class, name = member.name, leader = member.leader }
+			end
+		end
+		return { kind = kind, role = kind == "taken" and wanted or nil }
+	end
+	for _, each in ipairs(ns.ROLES) do
+		for _ = 1, entry.taken[each] or 0 do places[#places + 1] = Member("taken", each) end
+	end
+	for _ = 1, entry.unknown or 0 do places[#places + 1] = Member("unknown", "NONE") end
+	if (entry.free[role] or 0) > 0 then
+		for _ = 1, entry.free[role] do places[#places + 1] = { kind = "mine", role = role } end
+	end
+	for _, each in ipairs(ns.ROLES) do
+		if each ~= role then
+			for _ = 1, entry.free[each] or 0 do places[#places + 1] = { kind = "free", role = each } end
+		end
+	end
+	if (size or 0) > 5 then return nil end
+	-- (a member whose role is not said fills one of the places the game still counts free: the last ones go)
+	while #places > 5 and places[#places].kind == "free" do table.remove(places) end
+	if #places > 5 then return nil end
+	-- (a place the game counts for no role: empty all the same)
+	while #places < math.max(size or 0, entry.members or 0) do places[#places + 1] = { kind = "free" } end
+	return places
+end
+ns.Slots = Slots -- (tests)
+
+-- The role ----------------------------------------------------------------------------------------------------------
+
+local function RoleButton(parent, role)
+	local button = CreateFrame("Button", nil, parent)
+	button:SetSize(ROLE_SIZE + 24, ROLE_SIZE + 30)
+	button.glow = Disc(button, ROLE_SIZE + 16, "BACKGROUND", 1)
+	button.glow:SetPoint("TOP", button, "TOP", 0, 0)
+	button.ring = Disc(button, ROLE_SIZE + 8, "BACKGROUND", 2)
+	button.ring:SetPoint("CENTER", button.glow, "CENTER")
+	button.hole = Disc(button, ROLE_SIZE + 2, "BORDER")
+	button.hole:SetPoint("CENTER", button.glow, "CENTER")
+	button.hole:SetVertexColor(0.06, 0.05, 0.04, 1)
+	button.icon = button:CreateTexture(nil, "ARTWORK")
+	button.icon:SetSize(ROLE_SIZE, ROLE_SIZE)
+	button.icon:SetPoint("CENTER", button.glow, "CENTER")
+	RoleIcon(button.icon, role)
+	Skin.RoundMask(button, button.icon)
+	-- (ticked: a small gold disc with the kit's check, at the sign's lower right, as the game's role buttons)
+	button.tick = Disc(button, 20, "OVERLAY", 1)
+	button.tick:SetPoint("CENTER", button.glow, "CENTER", ROLE_SIZE * 0.36, -ROLE_SIZE * 0.36)
+	button.tick:SetVertexColor(Skin.RGB("gold", 1))
+	button.check = Skin.Glyph(button, "check", 14, "OVERLAY")
+	button.check:SetDrawLayer("OVERLAY", 2)
+	button.check:SetPoint("CENTER", button.tick, "CENTER")
+	button.check:SetVertexColor(0.1, 0.07, 0)
+	button.word = Skin.Text(button, "GameFontNormal", "muted")
+	button.word:SetPoint("TOP", button.glow, "BOTTOM", 0, -2)
+	button.word:SetText(ns.RoleWord(role))
+	function button:Set(on, hover)
+		self.on = on
+		if on then self.ring:SetVertexColor(Skin.RGB("gold", 1))
+		else self.ring:SetVertexColor(1, 1, 1, hover and 0.35 or 0.12) end
+		self.glow:SetVertexColor(Skin.RGB("gold", on and 0.22 or 0))
+		self.icon:SetDesaturated(not on and not hover)
+		self.icon:SetAlpha((on or hover) and 1 or 0.6)
+		self.tick:SetShown(on)
+		self.check:SetShown(on)
+		self.word:SetTextColor(Skin.RGB((on or hover) and "gold" or "muted"))
+	end
+	button:SetScript("OnClick", function()
+		Skin.Play("mark")
+		ns.Role(role)
+		ns.Draw()
+	end)
+	button:HookScript("OnEnter", function(self) self:Set(self.on, true) end)
+	button:HookScript("OnLeave", function(self) self:Set(self.on, false) end)
+	Skin.Tooltip(button, function() return { ns.RoleWord(role), L.MY_ROLE_DESC } end)
+	button:Set(false)
+	return button
+end
+
+local function DrawRoles()
+	local role = ns.Role()
+	for key, button in pairs(roleButtons) do button:Set(key == role) end
+end
+
+-- The places, as pictures ---------------------------------------------------------------------------------------------
+
+local function Tile(index)
+	if tiles[index] then return tiles[index] end
+	local tile = CreateFrame("Button", nil, window)
+	tile:SetSize(tileW, TILE_H)
+	tile.ground = tile:CreateTexture(nil, "BACKGROUND")
+	tile.ground:SetAllPoints()
+	tile.ground:SetColorTexture(DARK[1], DARK[2], DARK[3], 1)
+	tile.art = tile:CreateTexture(nil, "BORDER")
+	tile.art:SetPoint("TOPLEFT", 1, -1)
+	tile.art:SetPoint("BOTTOMRIGHT", -1, 1)
+	-- (the words on the picture, which darkens toward its foot)
+	tile.shade = tile:CreateTexture(nil, "ARTWORK")
+	tile.shade:SetPoint("BOTTOMLEFT", tile.art, "BOTTOMLEFT")
+	tile.shade:SetPoint("BOTTOMRIGHT", tile.art, "BOTTOMRIGHT")
+	tile.shade:SetHeight(math.floor(TILE_H * 0.8))
+	tile.shade:SetColorTexture(1, 1, 1, 1)
+	tile.shade:SetGradient("VERTICAL", CreateColor(DARK[1], DARK[2], DARK[3], 0.95), CreateColor(DARK[1], DARK[2], DARK[3], 0))
+	tile.edges = Skin.Edges(tile, 1, 1, 1, 0.14)
+	tile.gold = Frame2(tile)
+	local hover = tile:CreateTexture(nil, "HIGHLIGHT")
+	hover:SetAllPoints()
+	hover:SetColorTexture(1, 1, 1, 0.08)
+	-- (from the foot: who wants you, then the name, two lines at most; the levels and "Soon" in the corners)
+	tile.want = Skin.Text(tile, "GameTooltipTextSmall", "good")
+	tile.want:SetPoint("BOTTOMLEFT", tile, "BOTTOMLEFT", 6, 5)
+	tile.want:SetPoint("BOTTOMRIGHT", tile, "BOTTOMRIGHT", -6, 5)
+	if tile.want.SetWordWrap then tile.want:SetWordWrap(false) end
+	tile.name = Skin.Text(tile, "GameFontNormal", "text")
+	tile.name:SetPoint("BOTTOMLEFT", tile.want, "TOPLEFT", 0, 1)
+	tile.name:SetPoint("BOTTOMRIGHT", tile.want, "TOPRIGHT", 0, 1)
+	if tile.name.SetWordWrap then tile.name:SetWordWrap(true) end
+	if tile.name.SetMaxLines then tile.name:SetMaxLines(2) end
+	tile.levels = Skin.Chip(tile)
+	tile.levels:SetPoint("TOPLEFT", tile, "TOPLEFT", 4, -4)
+	tile.chip = Skin.Chip(tile)
+	tile.chip:SetPoint("TOPRIGHT", tile, "TOPRIGHT", -4, -4)
+	-- (the "All" tile: its words in the middle)
+	tile.middle = Skin.Text(tile, "GameFontNormal", "gold")
+	tile.middle:SetPoint("CENTER", tile, "CENTER", 0, 0)
+	tile.middle:SetPoint("LEFT", tile, "LEFT", 8, 0)
+	tile.middle:SetPoint("RIGHT", tile, "RIGHT", -8, 0)
+	tile.middle:SetJustifyH("CENTER")
+	if tile.middle.SetWordWrap then tile.middle:SetWordWrap(true) end
+	tile:SetScript("OnClick", function(self)
+		Skin.Play("mark")
+		if self.run then self.run() end
+	end)
+	Skin.Tooltip(tile, function(self) return self.tip end)
+	tile:SetPoint("TOPLEFT", arrows[1], "TOPRIGHT", 6 + (index - 1) * (tileW + TILE_GAP), 0)
+	tiles[index] = tile
+	return tile
+end
+
+-- A place found by the search: its name; for quests and zones, what its listings say too.
+local function Found(activity)
+	if U.Matches(activity.name, query, true) then return true end
+	if page ~= "quests" then return false end
+	local snapshot = ns.Snapshot(Category())
+	local bucket = snapshot and snapshot.byActivity[activity.id]
+	for _, entries in ipairs(bucket and { bucket.groups, bucket.solos } or {}) do
+		for _, entry in ipairs(entries) do
+			if U.Matches(entry.comment, query, true) then return true end
+		end
+	end
+	return false
+end
+
+-- The places of this page for the pictures: yours (at your level, then soon), or all of them; while searching,
+-- those found among all of them.
+local function BuildTiles()
+	wipe(tileEntries)
+	local level = ns.Level()
+	local all, mine, here = ns.Activities(Category()), {}, {}
+	for _, activity in ipairs(all) do
+		local where = ns.Where(activity, level)
+		if where ~= "other" then mine[#mine + 1] = activity end
+		if where == "here" then here[#here + 1] = activity end
+	end
+	-- The place clicked; before any click, at your level the one with the most groups, else the first one offered.
+	chosen[page] = picked[page] and ns.Activity(picked[page]) and picked[page] or nil
+	if not chosen[page] then
+		local snapshot = ns.Snapshot(Category())
+		local best, most = nil, -1
+		for _, activity in ipairs(#here > 0 and here or #mine > 0 and mine or all) do
+			local bucket = snapshot and snapshot.byActivity[activity.id]
+			local count = bucket and #bucket.groups or 0
+			if count > most then best, most = activity, count end
+		end
+		chosen[page] = best and best.id or nil
+	end
+	local searching = query ~= ""
+	local showAll = ns.DB().unfolded and true or #mine == 0
+	local places = {}
+	if searching then
+		for _, activity in ipairs(all) do
+			if Found(activity) then places[#places + 1] = activity end
+		end
+		-- (only one place found: it is the one shown)
+		if #places == 1 then chosen[page] = places[1].id end
+	else
+		for _, activity in ipairs(showAll and all or mine) do places[#places + 1] = activity end
+		-- (a place chosen among all of them stays in sight, first, once back to yours)
+		local inside = false
+		for _, activity in ipairs(places) do inside = inside or activity.id == chosen[page] end
+		if not inside and chosen[page] and ns.Activity(chosen[page]) then table.insert(places, 1, ns.Activity(chosen[page])) end
+	end
+	local toggle = not searching and #mine > 0 and (showAll or #all > #mine)
+	local per = toggle and TILES - 1 or TILES
+	local first = math.max(1, math.min(tileStart[page] or 1, #places - per + 1))
+	tileStart[page] = first
+	for index = first, math.min(#places, first + per - 1) do
+		tileEntries[#tileEntries + 1] = { activity = places[index], where = ns.Where(places[index], level) }
+	end
+	if toggle then tileEntries[#tileEntries + 1] = { toggle = true, all = not showAll, count = #all } end
+	return #places, first, per, #all
+end
+
+local function DrawTiles()
+	local count, first, per, total = BuildTiles()
+	local snapshot = ns.Snapshot(Category())
+	local role = ns.Role()
+	for index = 1, TILES do
+		local entry, tile = tileEntries[index], Tile(index)
+		tile:SetShown(entry ~= nil)
+		if entry and entry.toggle then
+			ns.PlaceArt(tile.art, { category = Category() }, (tileW - 2) / (TILE_H - 2))
+			tile.art:SetDesaturated(true)
+			tile.art:SetAlpha(0.35)
+			tile.name:SetText("")
+			tile.levels:Set(nil)
+			tile.want:SetText("")
+			tile.chip:Set(nil)
+			tile.gold.Show(false)
+			tile.middle:SetText(entry.all and L["ALL_" .. page:upper()]:format(entry.count) or L.AT_LEVEL)
+			tile.tip = entry.all and L.UNFOLD_DESC or L.FOLD_DESC
+			tile.run = function()
+				ns.DB().unfolded = entry.all or nil
+				tileStart[page] = 1
+				ns.Draw()
+			end
+		elseif entry then
+			local activity = entry.activity
+			local bucket = snapshot and snapshot.byActivity[activity.id]
+			local groups = bucket and #bucket.groups or 0
+			local need = snapshot and Needing(bucket, role) or 0
+			local above = activity.low > ns.Level()
+			ns.PlaceArt(tile.art, activity, (tileW - 2) / (TILE_H - 2))
+			tile.art:SetDesaturated(above)
+			tile.art:SetAlpha(above and 0.45 or 1)
+			tile.middle:SetText("")
+			tile.name:SetText(activity.name)
+			local isChosen = activity.id == chosen[page]
+			tile.name:SetTextColor(Skin.RGB(isChosen and "gold" or above and "muted" or "text"))
+			tile.levels:Set(ns.Levels(activity), "grey")
+			if need > 0 then tile.want:SetText(Skin.Colorize(L.WANT_YOU:format(need), "good"))
+			elseif groups > 0 then tile.want:SetText(Skin.Colorize(L.GROUPS_COUNT:format(groups), "soft"))
+			else tile.want:SetText("") end
+			tile.chip:Set(entry.where == "soon" and L.SOON or nil, "grey")
+			tile.gold.Show(isChosen)
+			local tip = { activity.name, L.LEVELS_LINE:format(ns.Levels(activity)) }
+			if ns.Age(snapshot, activity.id) then
+				tip[#tip + 1] = L.COUNT_LINE:format(groups, bucket and #bucket.solos or 0)
+				if need > 0 then tip[#tip + 1] = L.NEED_LINE:format(need, ns.RoleWord(role)) end
+			else
+				tip[#tip + 1] = L.NOT_SEARCHED
+			end
+			tile.tip = tip
+			tile.run = function()
+				picked[page], chosen[page] = activity.id, activity.id
+				listOffset = 0
+				ns.Draw()
+			end
+		end
+	end
+	-- (the arrows: more places than pictures)
+	local more = count > per
+	arrows[1]:SetShown(more)
+	arrows[2]:SetShown(more)
+	if more then
+		arrows[1]:SetEnabled(first > 1)
+		arrows[2]:SetEnabled(first + per - 1 < count)
+		arrows[1]:SetAlpha(first > 1 and 1 or 0.3)
+		arrows[2]:SetAlpha(first + per - 1 < count and 1 or 0.3)
+	end
+	arrows.per = per
+	empty.noPlaces:SetText(total == 0 and L.NO_PLACES or L.NOTHING_FOUND)
+	empty.noPlaces:SetShown(count == 0)
+end
+
+local function PageTiles(step)
+	tileStart[page] = math.max(1, (tileStart[page] or 1) + step * (arrows.per or TILES))
+	ns.Draw()
+end
+
+-- The place chosen, as a banner ---------------------------------------------------------------------------------------
+
+-- Its loading screen on the right (in a frame of its own, faded in when the place changes), fading into a dark
+-- ground on the left and at its foot, where its words lie.
+local function Banner(width)
+	local frame = CreateFrame("Frame", nil, window)
+	frame:SetSize(width, BANNER_H)
+	frame.ground = frame:CreateTexture(nil, "BACKGROUND")
+	frame.ground:SetAllPoints()
+	frame.ground:SetColorTexture(DARK[1], DARK[2], DARK[3], 1)
+	frame.stone = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+	frame.stone:SetAllPoints()
+	ns.Stone(frame.stone, 0.25)
+	frame.artW = math.floor(width * BANNER_ART)
+	frame.scene = CreateFrame("Frame", nil, frame)
+	frame.scene:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
+	frame.scene:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+	frame.scene:SetWidth(frame.artW)
+	frame.art = frame.scene:CreateTexture(nil, "ARTWORK")
+	frame.art:SetAllPoints()
+	-- (the words and the fades above the picture, whatever its fading)
+	local front = CreateFrame("Frame", nil, frame)
+	front:SetAllPoints()
+	front:SetFrameLevel(frame.scene:GetFrameLevel() + 2)
+	frame.front = front
+	local left = front:CreateTexture(nil, "BACKGROUND")
+	left:SetPoint("TOPLEFT", frame.scene, "TOPLEFT")
+	left:SetPoint("BOTTOMLEFT", frame.scene, "BOTTOMLEFT")
+	left:SetWidth(math.floor(frame.artW * 0.4))
+	left:SetColorTexture(1, 1, 1, 1)
+	left:SetGradient("HORIZONTAL", CreateColor(DARK[1], DARK[2], DARK[3], 1), CreateColor(DARK[1], DARK[2], DARK[3], 0))
+	local foot = front:CreateTexture(nil, "BACKGROUND", nil, 1)
+	foot:SetPoint("BOTTOMLEFT", frame.scene, "BOTTOMLEFT")
+	foot:SetPoint("BOTTOMRIGHT", frame.scene, "BOTTOMRIGHT")
+	foot:SetHeight(math.floor(BANNER_H * 0.45))
+	foot:SetColorTexture(1, 1, 1, 1)
+	foot:SetGradient("VERTICAL", CreateColor(DARK[1], DARK[2], DARK[3], 0.9), CreateColor(DARK[1], DARK[2], DARK[3], 0))
+	Skin.Edges(front, Skin.RGB("gold", 0.45))
+	frame.name = Skin.Text(front, "GameFontNormalHuge", "gold")
+	frame.name:SetPoint("TOPLEFT", front, "TOPLEFT", 20, -18)
+	frame.name:SetWidth(math.floor(width * 0.62))
+	if frame.name.SetWordWrap then frame.name:SetWordWrap(false) end
+	frame.levels = Skin.Text(front, "GameFontNormal", "text")
+	frame.levels:SetPoint("TOPLEFT", frame.name, "BOTTOMLEFT", 0, -8)
+	frame.count = Skin.Text(front, "GameTooltipText", "soft")
+	frame.count:SetPoint("TOPLEFT", frame.levels, "BOTTOMLEFT", 0, -6)
+	frame.want = Skin.Text(front, "GameFontNormalLarge", "good")
+	frame.want:SetPoint("BOTTOMLEFT", front, "BOTTOMLEFT", 20, 14)
+	frame.chip = Skin.Chip(front)
+	frame.chip:SetPoint("TOPRIGHT", front, "TOPRIGHT", -12, -12)
+	return frame
+end
+
+local function DrawBanner()
+	local activity = chosen[page] and ns.Activity(chosen[page])
+	local snapshot = ns.Snapshot(Category())
+	local key = activity and activity.id or page
+	if banner.key ~= key then
+		banner.key = key
+		if Skin.FadeIn then Skin.FadeIn(banner.scene) end
+	end
+	ns.PlaceArt(banner.art, activity or { category = Category() }, banner.artW / (BANNER_H - 2))
+	if not activity then
+		banner.art:SetAlpha(0.5)
+		banner.name:SetText("")
+		banner.levels:SetText("")
+		banner.count:SetText("")
+		banner.want:SetText("")
+		banner.chip:Set(nil)
+		return
+	end
+	local above = activity.low > ns.Level()
+	banner.art:SetDesaturated(above)
+	banner.art:SetAlpha(above and 0.6 or 1)
+	banner.name:SetText(activity.name)
+	local levels = L.LEVELS_LINE:format(ns.Levels(activity))
+	if (activity.size or 0) > 0 then levels = levels .. "      " .. L.SIZE_LINE:format(activity.size) end
+	banner.levels:SetText(levels)
+	local bucket = snapshot and snapshot.byActivity[activity.id]
+	banner.count:SetText(ns.Age(snapshot, activity.id) and L.COUNT_LINE:format(bucket and #bucket.groups or 0, bucket and #bucket.solos or 0) or L.NOT_SEARCHED)
+	local role = ns.Role()
+	local need = snapshot and Needing(bucket, role) or 0
+	banner.want:SetText(need > 0 and (RoleMarkup(role, 20) .. " " .. L.BANNER_WANT:format(need)) or "")
+	banner.chip:Set(ns.Where(activity) == "soon" and L.SOON or nil, "grey")
+end
+
+-- The groups and the players alone ----------------------------------------------------------------------------------
+
+-- What a group's leader is told when you join: your role and level, for this place (yours to change before Enter).
+local function Words(activity)
+	return L.WHISPER_WORDS:format(ns.RoleWord(ns.Role()), ns.Level(), activity and activity.name or "")
+end
+
+local TALK = { write = "JOIN", written = "WRITTEN", answered = "ANSWERED" }
+
+local function SortGroups(entries, role)
+	table.sort(entries, function(a, b)
+		local x, y = a.free and (a.free[role] or 0) > 0 or false, b.free and (b.free[role] or 0) > 0 or false
+		if x ~= y then return x end
+		if a.members ~= b.members then return (a.members or 0) > (b.members or 0) end
+		if (a.age or 0) ~= (b.age or 0) then return (a.age or 0) > (b.age or 0) end
+		return a.id < b.id
+	end)
+end
+
+local function SortSolos(entries)
+	local level = ns.Level()
+	table.sort(entries, function(a, b)
+		local x, y = math.abs((a.level or 999) - level), math.abs((b.level or 999) - level)
+		if x ~= y then return x < y end
+		return a.id < b.id
+	end)
+end
+
+-- The list under the pictures: groups two cards a line, then the players alone. False before any search.
+local function BuildList()
+	wipe(listEntries)
+	local snapshot = ns.Snapshot(Category())
+	if not ns.Age(snapshot, chosen[page]) then return false end
+	local bucket = chosen[page] and snapshot.byActivity[chosen[page]]
+	local groups, alone = {}, {}
+	-- (quests and zones, a place found by a comment only: the listings that say it)
+	local activity = chosen[page] and ns.Activity(chosen[page])
+	local only = page == "quests" and query ~= "" and activity and not U.Matches(activity.name, query, true) and Found(activity)
+	for _, entry in ipairs(bucket and bucket.groups or {}) do
+		if not only or U.Matches(entry.comment, query, true) then groups[#groups + 1] = entry end
+	end
+	for _, entry in ipairs(bucket and bucket.solos or {}) do
+		if not only or U.Matches(entry.comment, query, true) then alone[#alone + 1] = entry end
+	end
+	SortGroups(groups, ns.Role())
+	SortSolos(alone)
+	listEntries[#listEntries + 1] = { header = L.GROUPS_HEADER:format(#groups) }
+	for _, group in ipairs(groups) do listEntries[#listEntries + 1] = { cards = { group } } end
+	if #groups == 0 then listEntries[#listEntries + 1] = { note = L.NO_GROUPS } end
+	listEntries[#listEntries + 1] = { header = L.SOLOS_HEADER:format(#alone) }
+	for _, entry in ipairs(alone) do listEntries[#listEntries + 1] = { solo = entry } end
+	if #alone == 0 then listEntries[#listEntries + 1] = { note = L.NO_SOLOS } end
+	return true
+end
+
+local function Height(entry)
+	if entry.cards then return CARD_H + CARD_GAP end
+	if entry.solo then return SOLO_H + 4 + (unfolded[entry.solo.id] and SOLO_MORE or 0) end
+	return entry.header and HEAD_H or NOTE_H
+end
+
+-- A title of the list: its words on the game's ornate divider (else a golden rule fading out after them); a note
+-- in quiet words alone.
+local function Head(index)
+	if heads[index] then return heads[index] end
+	local head = CreateFrame("Frame", nil, list)
+	head:SetSize(listW, HEAD_H)
+	head.text = Skin.Text(head, "GameFontNormal", "gold")
+	head.ornament = head:CreateTexture(nil, "ARTWORK")
+	head.fancy = ns.SetAtlas(head.ornament, ORNATE)
+	if head.fancy then
+		head.ornament:SetPoint("CENTER", head, "CENTER", 0, 0)
+		head.ornament:SetSize(math.min(listW, 484), HEAD_H)
+	else
+		head.ornament:SetPoint("LEFT", head.text, "RIGHT", 12, 0)
+		head.ornament:SetPoint("RIGHT", head, "RIGHT", 0, 0)
+		head.ornament:SetHeight(1)
+		Skin.FadingRule(head.ornament, 0.4)
+	end
+	function head:Set(words, note)
+		self.text:ClearAllPoints()
+		if note or not self.fancy then self.text:SetPoint("LEFT", self, "LEFT", note and 4 or 0, 0)
+		else self.text:SetPoint("CENTER", self, "CENTER", 0, 1) end
+		self.text:SetFontObject(Skin.FontFor(note and "GameTooltipTextSmall" or "GameFontNormalLarge"))
+		self.text:SetTextColor(Skin.RGB(note and "muted" or "gold"))
+		self.text:SetText(words)
+		self.ornament:SetShown(not note)
+	end
+	heads[index] = head
+	return head
+end
+
+local function Slot(card, index)
+	local slot = CreateFrame("Frame", nil, card)
+	slot:SetSize(SLOT_W, FACE + 28)
+	slot:SetPoint("TOPLEFT", card, "TOPLEFT", 10 + (index - 1) * SLOT_W, -12)
+	local middle = -(FACE / 2 + 6) -- (the face's middle, under the slot's top)
+	local function Round(size, layer, sublevel)
+		local disc = Disc(slot, size, layer, sublevel)
+		disc:SetPoint("CENTER", slot, "TOP", 0, middle)
+		return disc
+	end
+	slot.glow = Round(FACE + 14, "BACKGROUND", 2)
+	slot.ring = Round(FACE + 6, "BORDER", 1)
+	slot.hole = Round(FACE + 2, "BORDER", 2)
+	slot.hole:SetVertexColor(0.06, 0.05, 0.04, 1)
+	slot.face = slot:CreateTexture(nil, "ARTWORK")
+	slot.face:SetSize(FACE, FACE)
+	slot.face:SetPoint("CENTER", slot, "TOP", 0, middle)
+	Skin.RoundMask(slot, slot.face)
+	-- (a free place: a ring of dots)
+	slot.dots = {}
+	for dot = 1, DOTS do
+		local piece = slot:CreateTexture(nil, "BORDER", nil, 3)
+		piece:SetSize(3, 3)
+		piece:SetColorTexture(1, 1, 1, 0.5)
+		local angle, radius = (dot - 1) * 2 * math.pi / DOTS, FACE / 2 + 3
+		piece:SetPoint("CENTER", slot, "TOP", math.cos(angle) * radius, middle + math.sin(angle) * radius)
+		slot.dots[dot] = piece
+	end
+	-- (a member's role: a small medallion at the face's lower right; the leader: the game's crown at its upper left)
+	slot.medal = Disc(slot, 22, "OVERLAY", 1)
+	slot.medal:SetPoint("CENTER", slot.face, "CENTER", FACE * 0.36, -FACE * 0.36)
+	slot.medal:SetVertexColor(0.06, 0.05, 0.04, 1)
+	slot.role = slot:CreateTexture(nil, "OVERLAY", nil, 2)
+	slot.role:SetSize(18, 18)
+	slot.role:SetPoint("CENTER", slot.medal, "CENTER")
+	Skin.RoundMask(slot, slot.role)
+	slot.crown = slot:CreateTexture(nil, "OVERLAY", nil, 3)
+	slot.crown:SetSize(20, 20)
+	slot.crown:SetPoint("CENTER", slot.face, "TOPLEFT", 5, -3)
+	if not ns.SetAtlas(slot.crown, CROWN) then slot.crown:SetTexture(CROWN_FILE) end
+	slot.mark = Skin.Text(slot, "GameFontNormalLarge", "muted")
+	slot.mark:SetPoint("CENTER", slot.face, "CENTER")
+	slot.name = Skin.Text(slot, "GameTooltipTextSmall", "text")
+	slot.name:SetPoint("TOP", slot, "TOP", 0, -(FACE + 15))
+	slot.name:SetWidth(SLOT_W - 4)
+	slot.name:SetJustifyH("CENTER")
+	if slot.name.SetWordWrap then slot.name:SetWordWrap(false) end
+	function slot:Fill(spec)
+		self:SetShown(spec ~= nil)
+		if not spec then return end
+		local kind = spec.kind
+		local member = kind == "taken" or kind == "unknown"
+		-- The face: a member's class crest; else the role's sign (a member whose class is not said, a free place).
+		local crest = member and ns.ClassArt(self.face, spec.class)
+		local face = crest
+		if not face and spec.role then
+			RoleIcon(self.face, spec.role)
+			face = true
+		end
+		self.face:SetShown(face and true or false)
+		self.face:SetDesaturated(kind == "free")
+		self.face:SetAlpha(kind == "free" and 0.35 or kind == "mine" and 0.85 or 1)
+		self.mark:SetText(face and "" or (kind == "unknown" and "?" or ""))
+		-- The ring: the class's color, gold for you, dots when free.
+		self.ring:SetShown(kind ~= "free")
+		local r, g, b = U.ClassColor(spec.class)
+		if kind == "mine" then self.ring:SetVertexColor(Skin.RGB("gold", 1))
+		elseif r then self.ring:SetVertexColor(r, g, b, 1)
+		else self.ring:SetVertexColor(0.45, 0.42, 0.38, 1) end
+		self.glow:SetVertexColor(Skin.RGB("gold", kind == "mine" and 0.3 or 0))
+		for _, dot in ipairs(self.dots) do dot:SetShown(kind == "free") end
+		local medal = crest and spec.role ~= nil
+		self.medal:SetShown(medal)
+		self.role:SetShown(medal)
+		if medal then RoleIcon(self.role, spec.role) end
+		self.crown:SetShown(spec.leader and true or false)
+		-- Under it: the name (else the class, else the role); "You?" on your place.
+		local words
+		if kind == "mine" then words = Skin.Colorize(L.YOU_MAYBE, "gold")
+		elseif member then
+			words = spec.name and ClassName(spec.name, spec.class) or ClassWord(spec.class)
+				or Skin.Colorize(spec.role and ns.RoleWord(spec.role) or L.UNKNOWN_NAME, "muted")
+		else words = spec.role and Skin.Colorize(ns.RoleWord(spec.role), "muted") or "" end
+		self.name:SetText(words)
+	end
+	return slot
+end
+
+local function Card(index)
+	if cards[index] then return cards[index] end
+	local card = Skin.Panel(list)
+	card:SetSize(cardW, CARD_H)
+	card:EnableMouse(true)
+	-- (the game's stone under it; your place: a gold light from the left)
+	card.stone = card:CreateTexture(nil, "BACKGROUND", nil, 1)
+	card.stone:SetAllPoints()
+	ns.Stone(card.stone, 0.22)
+	card.light = card:CreateTexture(nil, "BACKGROUND", nil, 3)
+	card.light:SetPoint("TOPLEFT", card, "TOPLEFT", 1, -1)
+	card.light:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 1, 1)
+	card.light:SetWidth(10 + 5 * SLOT_W + 60)
+	Skin.FadingRule(card.light, 0.14)
+	card.slots = {}
+	for slot = 1, 5 do card.slots[slot] = Slot(card, slot) end
+	local after = 10 + 5 * SLOT_W + 18
+	card.split = Skin.Rule(card, true, 0.14)
+	card.split:SetPoint("TOPLEFT", card, "TOPLEFT", after - 10, -14)
+	card.split:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", after - 10, 14)
+	card.name = Skin.Text(card, "GameFontNormalLarge", "text")
+	card.name:SetPoint("TOPLEFT", card, "TOPLEFT", after, -14)
+	if card.name.SetWordWrap then card.name:SetWordWrap(false) end
+	card.level = Skin.Text(card, "GameTooltipText", "soft")
+	card.level:SetPoint("LEFT", card.name, "RIGHT", 8, 0)
+	card.language = Skin.Chip(card)
+	card.language:SetPoint("TOPRIGHT", card, "TOPRIGHT", -12, -12)
+	card.comment = Skin.Text(card, "GameTooltipText", "text")
+	card.comment:SetPoint("TOPLEFT", card.name, "BOTTOMLEFT", 0, -6)
+	card.comment:SetPoint("RIGHT", card, "RIGHT", -14, 0)
+	if card.comment.SetWordWrap then card.comment:SetWordWrap(true) end
+	if card.comment.SetMaxLines then card.comment:SetMaxLines(2) end
+	-- (a raid's places: told in words, too many to draw)
+	card.places = Skin.Text(card, "GameTooltipText", "soft")
+	card.places:SetPoint("TOPLEFT", card, "TOPLEFT", 16, -18)
+	card.places:SetWidth(after - 36)
+	card.join = Skin.Button(card, L.JOIN, function(self)
+		local result = self:GetParent().result
+		if not (result and result.leader) then return end
+		ns.Write(result.leader, Words(chosen[page] and ns.Activity(chosen[page])))
+	end, "main", 150)
+	card.join:SetHeight(32)
+	card.join:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -12, 12)
+	-- (the bosses this group has already defeated, as the game says them)
+	card.down = Skin.Text(card, "GameTooltipTextSmall", "soft")
+	card.down:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", after, 16)
+	card.down:SetPoint("RIGHT", card.join, "LEFT", -12, 0)
+	if card.down.SetWordWrap then card.down:SetWordWrap(false) end
+	Skin.Tooltip(card.join, L.ROW_GROUP_DESC)
+	card:SetScript("OnEnter", function(self) Skin.ShowTip(self, self.tip) end)
+	card:SetScript("OnLeave", function(self) Skin.HideTip(self, true) end)
+	card.plainEdge = Skin.GameWindows() and 0 or 0.07
+	cards[index] = card
+	return card
+end
+
+-- No place left: as many members as the place takes (its size not given: no free place for any role).
+local function Full(entry, size)
+	if (size or 0) > 0 and entry.members then return entry.members >= size end
+	if not entry.free then return false end
+	for _, role in ipairs(ns.ROLES) do
+		if entry.free[role] ~= 0 then return false end
+	end
+	return true
+end
+
+local function FillCard(card, result, role, activity)
+	card.result = result
+	local slots = Slots(result, role, activity and activity.size)
+	local mine = false
+	for index, slot in ipairs(card.slots) do
+		local spec = slots and slots[index]
+		slot:Fill(spec)
+		mine = mine or (spec ~= nil and spec.kind == "mine")
+	end
+	card.places:SetText(slots and "" or Places(result))
+	card.name:SetText(ClassName(result.leader, result.class))
+	card.level:SetText(L.LEVEL_SHORT:format(result.level and tostring(result.level) or "?"))
+	local language = result.language and ns.LanguageName(result.language)
+	card.language:Set(language, "grey")
+	card.comment:SetText(result.comment or "")
+	local down = result.down and L.BOSSES_DOWN:format(table.concat(result.down, ", ")) or nil
+	card.down:SetText(down and Skin.Colorize(down, "bad") or "")
+	if mine then card.edges.Color(Skin.RGB("gold", 0.55)) else card.edges.Color(1, 1, 1, card.plainEdge) end
+	card.light:SetShown(mine)
+	local talk = ns.Talk(result.leader)
+	local full = Full(result, activity and activity.size)
+	card.join:SetText(full and L.FULL or L[TALK[talk]])
+	card.join:Fit()
+	card.join:SetEnabled(not full and result.leader ~= nil)
+	local tip = { L.LEADER_TIP:format(result.leader or L.UNKNOWN_NAME), PlacesTip(result) }
+	if mine then tip[#tip + 1] = { L.YOUR_PLACE_LINE, Skin.RGB("gold") } end
+	if result.comment then tip[#tip + 1] = result.comment end
+	if down then tip[#tip + 1] = { down, Skin.RGB("bad") } end
+	card.tip = tip
+end
+
+local function Solo(index)
+	if solos[index] then return solos[index] end
+	local row = CreateFrame("Button", nil, list)
+	row:SetSize(listW, SOLO_H)
+	row.ground = row:CreateTexture(nil, "BACKGROUND")
+	row.ground:SetAllPoints()
+	row.ground:SetColorTexture(1, 1, 1, 0.03)
+	local hover = row:CreateTexture(nil, "HIGHLIGHT")
+	hover:SetAllPoints()
+	hover:SetColorTexture(1, 1, 1, Skin.HOVER)
+	row.fold = Skin.Glyph(row, "chevron", 10)
+	row.fold:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -(SOLO_H - 10) / 2)
+	row.class = row:CreateTexture(nil, "ARTWORK")
+	row.class:SetSize(18, 18)
+	row.class:SetPoint("TOPLEFT", row, "TOPLEFT", 26, -(SOLO_H - 18) / 2)
+	row.name = Skin.Text(row, "GameTooltipText", "text")
+	row.name:SetPoint("LEFT", row.class, "RIGHT", 8, 0)
+	row.info = Skin.Text(row, "GameTooltipText", "soft")
+	row.info:SetPoint("LEFT", row.name, "RIGHT", 12, 0)
+	row.invite = Skin.SmallButton(row, L.INVITE, function(self)
+		local result = self:GetParent().result
+		if result then ns.Invite(result.leader) end
+	end, nil, 22)
+	row.invite:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -4)
+	Skin.Tooltip(row.invite, function(self) return self.tip end)
+	row.comment = Skin.Text(row, "GameTooltipText", "soft")
+	row.comment:SetPoint("TOPLEFT", row, "TOPLEFT", 52, -(SOLO_H + 6))
+	row.comment:SetPoint("RIGHT", row, "RIGHT", -120, 0)
+	if row.comment.SetWordWrap then row.comment:SetWordWrap(false) end
+	row.write = Skin.SmallButton(row, L.WRITE, function(self)
+		local result = self:GetParent().result
+		if result and result.leader then ns.Write(result.leader, Words(chosen[page] and ns.Activity(chosen[page]))) end
+	end, L.ROW_SOLO_WRITE_DESC, 22)
+	row.write:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -(SOLO_H + 2))
+	row:SetScript("OnClick", function(self)
+		Skin.Play("click")
+		if self.result then unfolded[self.result.id] = not unfolded[self.result.id] or nil end
+		ns.Draw()
+	end)
+	Skin.Tooltip(row, function(self) return self.tip end)
+	solos[index] = row
+	return row
+end
+
+local function FillSolo(row, result, canInvite)
+	row.result = result
+	local open = unfolded[result.id] and true or false
+	row:SetHeight(SOLO_H + (open and SOLO_MORE or 0))
+	Skin.SetGlyph(row.fold, open and "down" or "chevron")
+	row.class:SetShown(result.class ~= nil and ns.SetAtlas(row.class, "groupfinder-icon-class-" .. result.class:lower()))
+	row.name:SetText(ClassName(result.leader, result.class))
+	local parts = { L.LEVEL_SHORT:format(result.level and tostring(result.level) or "?") }
+	local roles = Places(result)
+	if roles ~= "" then parts[#parts + 1] = roles end
+	if result.language then parts[#parts + 1] = ns.LanguageName(result.language) end
+	row.info:SetText(table.concat(parts, "   "))
+	local invited = ns.Invited(result.leader)
+	row.invite:SetLabel(invited and L.INVITED or L.INVITE)
+	row.invite:SetEnabled(canInvite and not invited and result.leader ~= nil)
+	row.invite.tip = canInvite and L.INVITE_DESC or L.CANT_INVITE
+	row.comment:SetShown(open)
+	row.comment:SetText(result.comment or Skin.Colorize(L.NO_COMMENT, "muted"))
+	row.write:SetShown(open)
+	row.write:SetEnabled(result.leader ~= nil)
+	row.tip = { result.leader or L.UNKNOWN_NAME, PlacesTip(result), L.ROW_SOLO_DESC }
+end
+
+-- The first lines that can be scrolled to: the last one leaves the end of the list at the bottom.
+local function MaxOffset()
+	local room, last = LIST_H, #listEntries
+	for index = #listEntries, 1, -1 do
+		room = room - Height(listEntries[index])
+		if room < 0 then break end
+		last = index
+	end
+	return math.max(0, last - 1)
+end
+
+local function DrawList()
+	local searched = BuildList()
+	local most = MaxOffset()
+	listOffset = math.max(0, math.min(listOffset, most))
+	for _, card in ipairs(cards) do card:Hide() end
+	for _, row in ipairs(solos) do row:Hide() end
+	for _, head in ipairs(heads) do head:Hide() end
+	local role, activity, canInvite = ns.Role(), chosen[page] and ns.Activity(chosen[page]), ns.CanInvite()
+	local y, usedCards, usedSolos, usedHeads = 0, 0, 0, 0
+	for index = listOffset + 1, #listEntries do
+		local entry = listEntries[index]
+		local height = Height(entry)
+		if y + height > LIST_H + CARD_GAP then break end
+		if entry.cards then
+			for _, result in ipairs(entry.cards) do
+				usedCards = usedCards + 1
+				local card = Card(usedCards)
+				card:ClearAllPoints()
+				card:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+				FillCard(card, result, role, activity)
+				card:Show()
+			end
+		elseif entry.solo then
+			usedSolos = usedSolos + 1
+			local row = Solo(usedSolos)
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+			FillSolo(row, entry.solo, canInvite)
+			row:Show()
+		else
+			usedHeads = usedHeads + 1
+			local head = Head(usedHeads)
+			head:ClearAllPoints()
+			head:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
+			head:SetHeight(height)
+			head:Set(entry.header or entry.note, entry.note ~= nil)
+			head:Show()
+		end
+		y = y + height
+	end
+	bar:Set(#listEntries, #listEntries - most, listOffset)
+	-- Before any search: one big button, what the page waits for.
+	empty:SetShown(not searched and chosen[page] ~= nil)
+end
+
+local function Scroll(delta)
+	listOffset = listOffset - delta
+	DrawList()
+end
+
+-- The foot ------------------------------------------------------------------------------------------------------------
+
+local function LanguageLabel()
+	local choice = ns.LanguageChoice()
+	local _, count = ns.LanguageSet()
+	local word = L.LANG_SHORT_GAME
+	if count then word = choice.mode == "all" and L.LANG_SHORT_ALL or tostring(count) end
+	return L.LANG_BUTTON:format(word)
+end
+
+-- How old the results are, or why Refresh waits.
+local function DrawAge()
+	if not window or page == "carnet" then return end
+	local can, why, wait = ns.CanSearch(Category())
+	refreshButton:SetEnabled(can and true or false)
+	empty.search:SetEnabled(can and true or false)
+	local snapshot = ns.Snapshot(Category())
+	local age = ns.Age(snapshot, chosen[page])
+	local words
+	if ns.refused then words = Skin.Colorize(L.REFUSED_SHORT, "bad")
+	elseif why == "SEARCHING" then words = L.SEARCHING
+	elseif ns.hidden then words = Skin.Colorize(L.HIDDEN_HERE, "warn")
+	elseif why == "AFTER_FIGHT" or why == "HIDDEN_HERE" or why == "CANT_SEARCH" or why == "NO_PLACES" then words = Skin.Colorize(L[why], "warn")
+	elseif ns.failed then words = Skin.Colorize(L.FAILED, "warn")
+	elseif age then words = L.RESULTS_AGE:format(age)
+	else words = L.NOT_SEARCHED end
+	if why == "WAIT" then words = words .. "  " .. Skin.Colorize(L.WAIT:format(wait), "muted") end
+	ageText:SetText(words)
+	empty.status:SetText(words)
+end
+
+local function DrawFoot()
+	local mine = ns.MyListing()
+	if mine then
+		local names = #mine.names > 0 and table.concat(mine.names, ", ") or L.UNKNOWN_PLACE
+		mineText:SetText(L.MY_LISTING:format(Skin.Colorize(names, "gold")))
+		signUp:SetLabel(L.EDIT_LISTING)
+	else
+		mineText:SetText("")
+		local activity = chosen[page] and ns.Activity(chosen[page])
+		signUp:SetLabel(activity and L.SIGN_UP:format(activity.name) or L.SIGN_UP_ANY)
+	end
+	languageButton:SetLabel(LanguageLabel())
+	-- (the age never runs under the right buttons: bounded by "Sign up", which grows with a place's name)
+	ageText:ClearAllPoints()
+	ageText:SetPoint("LEFT", refreshButton, "RIGHT", 10, 0)
+	if mine then ageText:SetWidth(AGE_W)
+	else ageText:SetPoint("RIGHT", signUp, "LEFT", -12, 0) end
+end
+
+-- The carnet page lays its own area over the search's: those pieces put away, and back with the other pages.
+local function ShowSearch(shown)
+	for _, part in ipairs(searchParts) do part:SetShown(shown) end
+	if not shown then
+		for _, part in ipairs(searchStates) do part:Hide() end
+		for _, tile in ipairs(tiles) do tile:Hide() end
+	end
+end
+
+local function Draw()
+	if not (window and window:IsShown()) then return end
+	tabs:Select(page)
+	local book = page == "carnet" and ns.Carnet ~= nil
+	ShowSearch(not book)
+	if ns.Carnet then ns.Carnet.SetShown(book) end
+	if book then
+		ns.PutAwayOverlays()
+		return ns.Carnet.Draw()
+	end
+	if filter.hint then filter.hint:SetText(page == "quests" and L.FILTER_HINT_QUESTS or L.FILTER_HINT) end
+	filter.clear:SetShown((filter:GetText() or "") ~= "")
+	DrawRoles()
+	DrawTiles()
+	DrawBanner()
+	DrawList()
+	DrawAge()
+	DrawFoot()
+end
+ns.Draw = Draw
+
+-- Redrawn when something changes (a burst of updates: once).
+local drawSoon = false
+function ns.Changed()
+	if drawSoon or not (window and window:IsShown()) then return end
+	drawSoon = true
+	C_Timer.After(0.1, function()
+		drawSoon = false
+		Draw()
+	end)
+end
+
+function ns.InFight() ns.PutAwayOverlays() end
+
+-- The languages' card: the three ways, then each language when it is your selection.
+local function FillLanguages()
+	local choice, codes = ns.LanguageChoice(), ns.AvailableLanguages()
+	local rows = {}
+	local function Choose(change)
+		change(choice)
+		ns.LanguagesChanged()
+		languageButton:SetLabel(LanguageLabel())
+		FillLanguages()
+		DrawAge()
+	end
+	for _, mode in ipairs({ "game", "all", "mine" }) do
+		rows[#rows + 1] = { text = L["LANG_ROW_" .. mode:upper()], checked = choice.mode == mode,
+			onClick = function() Choose(function(c) c.mode = mode end) end }
+	end
+	if choice.mode == "mine" then
+		for _, code in ipairs(codes) do
+			rows[#rows + 1] = { text = "     " .. ns.LanguageName(code), checked = choice.chosen[code] == true,
+				onClick = function() Choose(function(c) c.chosen[code] = not c.chosen[code] or nil end) end }
+		end
+	end
+	local note = L.LANG_NOTE
+	if #codes <= 1 then note = L.LANG_NONE_OFFERED
+	elseif choice.mode == "mine" and not ns.LanguageSet() then note = L.LANG_NONE end
+	languageCard:Fill({ title = L.LANG_TITLE, now = LanguageLabel(), rows = rows, keys = note, minWidth = 240 })
+end
+
+local function ToggleLanguages(button)
+	languageCard = languageCard or Skin.Card("WandererAdventuresLanguagesCard")
+	if languageCard:IsShown() then return languageCard:Hide() end
+	FillLanguages()
+	languageCard:Present(button)
+end
+
+local function Refresh()
+	if page == "carnet" then return end
+	if not ns.Search(Category()) then return DrawAge() end
+	ns.failed, ns.refused = false, false
+	DrawAge()
+end
+
+-- The window ---------------------------------------------------------------------------------------------------------
+
+local function Create()
+	window = Skin.CreateWindow("WandererAdventuresWindow", "MEDIUM")
+	Skin.Sounds(window, Skin.SOUNDS.open, Skin.SOUNDS.close)
+	Skin.Dress(window, { "CENTER", UIParent, "CENTER", 0, 40 }, "adventuresPos")
+	local _, _, margin = Skin.Header(window, "Wanderer", L.TITLE, { settings = "ext:adventures" })
+	local game = Skin.GameWindows and Skin.GameWindows()
+	local inner = WIDTH - margin * 2
+	-- The pages.
+	local rule = Skin.Rule(window)
+	rule:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -(game and 44 or margin + 36 + 34))
+	rule:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
+	local pageList = {}
+	for _, entry in ipairs(PAGES) do
+		if entry[1] ~= "carnet" or ns.Carnet then pageList[#pageList + 1] = { entry[1], L[entry[2]] } end
+	end
+	tabs = Skin.Tabs(window, pageList, function(key)
+		page = key
+		listOffset = 0
+		Draw()
+	end)
+	tabs:SetPoint("BOTTOMLEFT", rule, "TOPLEFT", 0, 0)
+	-- Your role: three big signs in the middle.
+	roleButtons = {}
+	for index, role in ipairs(ns.ROLES) do
+		local button = RoleButton(window, role)
+		button:SetPoint("TOP", rule, "BOTTOM", (index - 2) * (ROLE_SIZE + ROLE_GAP), -10)
+		roleButtons[role] = button
+	end
+	-- The place chosen, as a banner across the window.
+	local bannerTop = 10 + ROLE_SIZE + 30 + 6
+	banner = Banner(inner)
+	banner:SetPoint("TOPLEFT", rule, "BOTTOMLEFT", 0, -bannerTop)
+	-- The places' pictures under it, between two arrows, and the search at their right (the keyboard only on a click).
+	local function Empty(self)
+		self:SetText("")
+		self:ClearFocus()
+	end
+	filter = Skin.CreateInput(window, "WandererAdventuresSearch", 40, { hint = L.FILTER_HINT, onEscape = Empty,
+		onChange = function(self)
+			local typed = U.Fold((self:GetText() or ""):match("^%s*(.-)%s*$"))
+			self.clear:SetShown((self:GetText() or "") ~= "")
+			if typed == query then return end
+			query, listOffset = typed, 0
+			wipe(tileStart)
+			Draw()
+		end })
+	filter:SetPoint("RIGHT", banner, "BOTTOMRIGHT", 0, -(10 + TILE_H / 2))
+	filter:SetWidth(SEARCH_W)
+	filter:SetTextInsets(8, 22, 0, 0)
+	filter.clear = Skin.GlyphButton(filter, "close", 9, L.FILTER_CLEAR, function() Empty(filter) end)
+	filter.clear:SetPoint("RIGHT", filter, "RIGHT", -3, 0)
+	filter.clear:Hide()
+	tileW = math.floor((inner - 2 * ARROW - 24 - SEARCH_W - (TILES - 1) * TILE_GAP) / TILES)
+	arrows = {}
+	for index, glyph in ipairs({ "back", "chevron" }) do
+		local arrow = Skin.GlyphButton(window, glyph, 14, index == 1 and L.PAGE_BACK or L.PAGE_NEXT, function() PageTiles(index == 1 and -1 or 1) end)
+		arrow:SetSize(ARROW, TILE_H)
+		arrows[index] = arrow
+	end
+	arrows[1]:SetPoint("TOPLEFT", banner, "BOTTOMLEFT", 0, -10)
+	arrows[2]:SetPoint("TOPLEFT", arrows[1], "TOPRIGHT", 6 + TILES * (tileW + TILE_GAP) - TILE_GAP + 6, 0)
+	tiles = {}
+	for index = 1, TILES do Tile(index) end
+	-- The list: the groups' cards, then the players alone (the wheel, or the controller's stick, scrolls it).
+	local listTop = bannerTop + BANNER_H + 10 + TILE_H + 12
+	listW = inner - 14
+	cardW = listW
+	list = CreateFrame("Frame", nil, window)
+	list:SetSize(listW, LIST_H)
+	list:SetPoint("TOPLEFT", rule, "BOTTOMLEFT", 0, -listTop)
+	list:EnableMouseWheel(true)
+	list:SetScript("OnMouseWheel", function(_, delta) Scroll(delta) end)
+	bar = Skin.ScrollBar(window, function(offset)
+		listOffset = math.floor(offset + 0.5)
+		DrawList()
+	end)
+	bar:SetPoint("TOPLEFT", list, "TOPRIGHT", 6, 0)
+	bar:SetPoint("BOTTOMLEFT", list, "BOTTOMRIGHT", 6, 0)
+	-- (before any search: what the page waits for, and the button that asks)
+	empty = CreateFrame("Frame", nil, list)
+	empty:SetAllPoints()
+	empty.words = Skin.Text(empty, "GameFontNormal", "soft")
+	empty.words:SetPoint("CENTER", empty, "CENTER", 0, 40)
+	empty.words:SetText(L.NOT_SEARCHED_LONG)
+	empty.search = Skin.Button(empty, L.SEARCH, function()
+		Skin.Play("click")
+		Refresh()
+	end, "main", 200)
+	empty.search:SetHeight(34)
+	empty.search:SetPoint("CENTER", empty, "CENTER", 0, 0)
+	Skin.Tooltip(empty.search, L.REFRESH_DESC)
+	empty.status = Skin.Text(empty, "GameTooltipText", "soft")
+	empty.status:SetPoint("TOP", empty.search, "BOTTOM", 0, -10)
+	empty.noPlaces = Skin.Text(window, "GameFontNormal", "muted")
+	empty.noPlaces:SetPoint("LEFT", arrows[1], "RIGHT", 12, 0)
+	empty.noPlaces:SetText(L.NO_PLACES)
+	-- The foot, quiet: the languages, Refresh and the age on the left; your listing and the game's window on the right.
+	local foot = Skin.Rule(window, false, 0.1)
+	foot:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -12)
+	foot:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
+	languageButton = Skin.SmallButton(window, LanguageLabel(), function(self) ToggleLanguages(self) end, L.LANG_DESC, 24)
+	languageButton:SetPoint("TOPLEFT", foot, "BOTTOMLEFT", 0, -10)
+	refreshButton = Skin.SmallButton(window, L.REFRESH, Refresh, L.REFRESH_DESC, 24)
+	refreshButton:SetPoint("LEFT", languageButton, "RIGHT", 8, 0)
+	ageText = Skin.Text(window, "GameTooltipText", "soft")
+	ageText:SetPoint("LEFT", refreshButton, "RIGHT", 10, 0)
+	ageText:SetJustifyH("LEFT")
+	if ageText.SetWordWrap then ageText:SetWordWrap(false) end
+	local gameWindow = Skin.SmallButton(window, L.GAME_WINDOW, ns.OpenGameSaid, L.GAME_WINDOW_DESC, 24)
+	gameWindow:SetPoint("TOPRIGHT", foot, "BOTTOMRIGHT", 0, -10)
+	ns.GameOpener(gameWindow, "WandererAdventuresGameWindow")
+	signUp = Skin.SmallButton(window, L.SIGN_UP_ANY, ns.OpenGameSaid, L.SIGN_UP_DESC, 24)
+	signUp:SetPoint("RIGHT", gameWindow, "LEFT", -8, 0)
+	ns.GameOpener(signUp, "WandererAdventuresSignUp")
+	mineText = Skin.Text(window, "GameTooltipTextSmall", "soft")
+	mineText:SetPoint("RIGHT", signUp, "LEFT", -12, 0)
+	mineText:SetPoint("LEFT", ageText, "RIGHT", 16, 0)
+	mineText:SetJustifyH("RIGHT")
+	if mineText.SetWordWrap then mineText:SetWordWrap(false) end
+	local help = Skin.Help(window, L.HELP_TIP, "HEADING")
+	if help then
+		help:HookScript("OnEnter", function(self)
+			if U.UsingPad and U.UsingPad() then Skin.ShowTip(self, L.HELP_TIP_PAD, "ANCHOR_BOTTOM") end
+		end)
+	end
+	-- The carnet's own area, in the place of the search's pieces (which it hides).
+	if ns.Carnet then ns.Carnet.Build(window, rule, inner, listTop + LIST_H + 26) end
+	searchParts = { banner, filter, list, gameWindow, signUp, languageButton, refreshButton, ageText, mineText, foot }
+	for _, button in pairs(roleButtons) do searchParts[#searchParts + 1] = button end
+	searchStates = { arrows[1], arrows[2], bar, empty.noPlaces }
+	local head = game and 44 or margin + 36 + 34
+	window:SetSize(WIDTH, head + listTop + LIST_H + 12 + 10 + 24 + margin + 6)
+	-- (how old the results are, and Refresh's wait: told every second while the window is open)
+	local clock = 0
+	window:HookScript("OnUpdate", function(_, elapsed)
+		clock = clock + elapsed
+		if clock < 1 then return end
+		clock = 0
+		DrawAge()
+	end)
+	window:HookScript("OnShow", function(self)
+		self:SetScale(Skin.FitScale(self))
+		Draw()
+	end)
+	window:HookScript("OnHide", function()
+		ns.PutAwayOverlays()
+		if languageCard then languageCard:Hide() end
+		filter:SetText("")
+		filter:ClearFocus()
+	end)
+	-- (moved: the secure buttons are laid again at the next hover; put away while it moves)
+	window:HookScript("OnDragStart", function() ns.PutAwayOverlays() end)
+	Skin.Get(window):Layout()
+end
+
+local function SayOff() W.Print(L.EXT_TURNED_OFF:format(L.ADDON)) end
+
+function ns.Toggle()
+	if not ns.On() then return SayOff() end
+	if not window then Create() end
+	window:SetShown(not window:IsShown())
+end
+
+function ns.Open(pageKey)
+	if not ns.On() then return SayOff() end
+	if not window then Create() end
+	if pageKey and (ns.CATEGORIES[pageKey] or (pageKey == "carnet" and ns.Carnet)) then page = pageKey end
+	if window:IsShown() then Draw() else window:Show() end
+end
+ns.Window = function() return window end -- (tests)
+ns.Filter = function() return filter end -- (tests)
+ns.Rows = function() return tileEntries, listEntries end -- (tests)
+ns.Choose = function(id) picked[page], chosen[page] = id, id Draw() end -- (tests)
+ns.Refresh = Refresh -- (tests)
+ns.Tiles = function() return tiles end -- (tests)
+ns.Cards = function() return cards, solos end -- (tests)
+ns.Banner = function() return banner end -- (tests)
+
+-- Init ---------------------------------------------------------------------------------------------------------------
+
+BINDING_HEADER_WANDERERADVENTURES = L.ADDON
+BINDING_NAME_WANDERERADVENTURES_TOGGLE = L.TITLE
+-- (the key does nothing before Init has passed Wanderer's API check)
+function WandererAdventures_Toggle() if ns.ready then ns.Toggle() end end
+
+function ns.Init()
+	if not (W and W.RegisterExtension) then return end
+	-- (built on Wanderer's API 21: Skin.Card, Skin.Help in the heading, ChangeEverywhere, the pad marks)
+	if (W.API or 1) < 21 then return W.Print(L.NEEDS_WANDERER) end
+	W.RegisterExtension({
+		key = "adventures",
+		addon = ADDON,
+		slash = "/wadventures",
+		title = L.ADDON,
+		news = L.NEWS_LINES,
+		defaults = { enabled = true, gameButton = true, takeKey = true, book = true, runLine = true, runCard = true },
+		launcher = { label = L.TITLE, open = function() ns.Toggle() end },
+		refresh = function()
+			ns.Listen(ns.On())
+			if not ns.On() and window then window:Hide() end
+			ns.RefreshGameButton()
+			ns.PlaceKey()
+			ns.BookListen()
+			Draw()
+		end,
+		options = function(o)
+			local enabled = o.Checkbox("adventures", "enabled", L.ENABLE, L.ENABLE_DESC, function()
+				ns.Listen(ns.On())
+				ns.PlaceKey()
+				ns.BookListen()
+			end)
+			local on = o.IsOn("adventures", "enabled")
+			o.Under(o.Button(L.TITLE, L.OPEN, L.OPEN_DESC, function()
+				o.CloseSettings()
+				ns.Open()
+			end), enabled, on)
+			o.Under(o.Checkbox("adventures", "takeKey", L.TAKE_KEY, L.TAKE_KEY_DESC, function() ns.PlaceKey() end), enabled, on)
+			o.Under(o.Checkbox("adventures", "gameButton", L.GAME_BUTTON, L.GAME_BUTTON_DESC, function() ns.RefreshGameButton() end), enabled, on)
+			local book = o.Checkbox("adventures", "book", L.BOOK, L.BOOK_DESC, function() ns.BookListen() end)
+			o.Under(book, enabled, on)
+			local bookOn = o.IsOn("adventures", "book")
+			o.Under(o.Checkbox("adventures", "runLine", L.RUN_LINE, L.RUN_LINE_DESC, function() ns.RunLineRefresh() end), book, bookOn)
+			o.Under(o.Checkbox("adventures", "runCard", L.RUN_CARD, L.RUN_CARD_DESC, function() ns.RunLineRefresh() end), book, bookOn)
+		end,
+	})
+	SLASH_WANDERERADVENTURES1 = "/wadventures"
+	SlashCmdList.WANDERERADVENTURES = function(message) if not ns.BookSlash(message) then ns.Toggle() end end
+	ns.Listen(ns.On())
+	ns.BookListen()
+	ns.HookSearch()
+	ns.WatchGameWindow()
+	ns.ready = true
+	ns.WatchKeys()
+end
+
+if W and W.WhenLoaded then W.WhenLoaded(ADDON, ns.Init) elseif W and W.Print then W.Print(L.NEEDS_WANDERER) end
