@@ -161,7 +161,6 @@ end
 local function Remove(run, row)
 	Skin.Ask(L.REMOVE_ASK:format(When(run), PlaceName(row)), function()
 		ns.BookRemove(run)
-		Carnet.Draw()
 	end)
 end
 
@@ -303,7 +302,7 @@ local function DrawRuns(mode, current)
 			local special = out[run]
 			local gain = Money(ns.RunValues(run)[mode])
 			frame:Fill({ key = tostring(run.start), name = When(run), color = special and { Skin.RGB("warn") } or { Skin.RGB("text") } }, false, {
-				group = L.RUN_GROUP:format(tonumber(run.size) or 1, tonumber(run.level) or 0), time = Duration(run.secs),
+				group = L.RUN_GROUP:format(tonumber(run.size) or 1, tonumber(run.level) or 0), time = Duration(ns.RunSecs(run)),
 				gain = special and Skin.Colorize(gain, "warn") or gain,
 			}, nil, nil, "×", function() Remove(run, current) end)
 		end
@@ -372,6 +371,11 @@ function Carnet.Draw()
 	DrawMain(mode, current)
 	DrawRuns(mode, current)
 	DrawParts(mode, current)
+end
+
+-- Something counted changed while the page is looked at.
+function Carnet.Refresh()
+	if carnet and carnet:IsVisible() then Carnet.Draw() end
 end
 
 function Carnet.SetShown(shown)

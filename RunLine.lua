@@ -50,10 +50,11 @@ end
 local function DefaultPlace()
 	-- (under the quests' tracker when it is there, else near the top right)
 	local tracker = rawget(_G, "ObjectiveTrackerFrame")
-	local top = UIParent:GetTop()
+	local top = Clean(Safe(UIParent.GetTop, UIParent))
 	local bottom = tracker and tracker:IsShown() and Clean(Safe(tracker.GetBottom, tracker))
 	if type(bottom) == "number" and top then
-		local scale = (tracker:GetEffectiveScale() or 1) / math.max(0.01, UIParent:GetEffectiveScale() or 1)
+		local scale = (Clean(Safe(tracker.GetEffectiveScale, tracker)) or 1)
+			/ math.max(0.01, Clean(Safe(UIParent.GetEffectiveScale, UIParent)) or 1)
 		return { "TOPRIGHT", "TOPRIGHT", -40, -(top - bottom * scale) - 14 }
 	end
 	return { "TOPRIGHT", "TOPRIGHT", -40, -360 }
@@ -103,7 +104,7 @@ local function Update()
 	end
 	if not line then MakeLine() end
 	local mode = ns.BookMode()
-	local secs = (tonumber(run.secs) or 0) + (run.inAt and math.max(0, Now() - run.inAt) or 0)
+	local secs = ns.RunSecs(run)
 	line.name:SetText(ns.PlaceName(run))
 	line.time:SetText(ns.Clock(secs))
 	line.gain:SetText(Money(ns.RunValues(run)[mode]))
@@ -124,6 +125,7 @@ end
 
 -- Something counted changed: drawn now, or at the next second when it was drawn just before.
 function ns.BookChanged()
+	if ns.Carnet then ns.Carnet.Refresh() end
 	if not driver then return end
 	if GetTime() - lastDraw >= TICK then Update() end
 end
@@ -208,6 +210,7 @@ local function ShowCard(run)
 		if row.key == key then before = row end
 	end
 	card.run = run
+	card.padWaits = true -- (it comes alone: it never takes the controller)
 	card.title:SetText((run.kind == "tour" and L.CARD_TITLE_TOUR or L.CARD_TITLE):format(tostring(run.place)))
 	card.sub:SetText(ns.Duration(secs) .. " · " .. ((tonumber(run.size) or 1) > 1 and L.GROUP_OF:format(run.size) or L.ALONE))
 	card.boxes[1].value:SetText(Money(values[mode]))

@@ -15,7 +15,7 @@ local W = Wanderer
 local U = W and W.Util
 local Safe, Clean = U and U.Safe, U and U.Clean
 
-local KEEP = 500 -- runs kept (the oldest closed ones go first)
+local KEEP = 500 -- runs kept by character (the oldest closed ones go first)
 local GAP = 600 -- seconds out of a dungeon before its run is closed
 local QUEST_WINDOW = 3 -- seconds after a quest is handed in: the items pushed are its reward
 local LOOT_GRACE = 3 -- seconds after a loot window closed: still its loot
@@ -41,13 +41,14 @@ local opened = {} -- kind -> the open run of this character (false: none)
 local inside = false -- in a party instance
 local entered = false -- the first loading screen has passed
 local afk, merchantOpen = false, false
-local spell, questUntil = nil, -100
+local spell, questUntil = nil, -100 -- spell: { kind, at, guid of the one window that was its own }
 local lootOpen, lootHandled, lootSource, lootUntil, lootCount = false, false, "loot", -100, 0
 local gathered = {} -- "kind:guid" -> true (a node opens several windows)
-local pending = {} -- item id -> { { entry, link } } waiting for the game to know the item
+local pending = {} -- item id -> { entry = true } waiting for the game to know the item (entry.link kept)
+local resumed -- the book whose items still unknown from before a reload have been asked again
 local other -- { zu, guids, n }: creatures of another copy seen since the last visit
 local lastMoney, moneyDelta = nil, 0
-local patterns
+local patterns, Resume
 
 -- Store -----------------------------------------------------------------------------------------------------------
 
@@ -82,12 +83,12 @@ local function Changed() if ns.BookChanged then ns.BookChanged() end end
 -- The run of this character still open, by kind ("dungeon" or "tour").
 local function Open(kind)
 	local run = opened[kind]
-	if run and run.stop then run = nil opened[kind] = nil end
+	if run and run.stop and not run.live then run = nil opened[kind] = nil end
 	if run ~= nil then return run or nil end
 	local guid, runs = Me(), Book().runs
 	for index = #runs, 1, -1 do
 		local found = runs[index]
-		if found.char == guid and found.kind == kind and not found.stop and not found.removed then
+		if found.char == guid and found.kind == kind and (not found.stop or found.live) then
 			opened[kind] = found
 			return found
 		end
@@ -95,16 +96,20 @@ local function Open(kind)
 	opened[kind] = false
 end
 
--- The run that counts what happens now: the dungeon you are in, else the tour.
+-- The run that counts what happens now: the dungeon you are in, else the tour (never one taken out).
 local function Active()
-	if inside then
-		local run = Open("dungeon")
-		return run and not run.outAt and run or nil
-	end
-	return Open("tour")
+	local run = Open(inside and "dungeon" or "tour")
+	if not run or run.removed or (inside and run.outAt) then return nil end
+	return run
 end
 
 -- Time -------------------------------------------------------------------------------------------------------------
+
+-- The time of a run, the one counting now included.
+function ns.RunSecs(run)
+	local live = run.inAt and not run.stop and math.max(0, Now() - run.inAt) or 0
+	return (tonumber(run.secs) or 0) + live
+end
 
 local function Account(run, now)
 	if run.inAt then
@@ -115,23 +120,37 @@ end
 
 -- Durability ---------------------------------------------------------------------------------------------------------
 
-local function Durability()
-	local cur, max = 0, 0
+-- Slot by slot: { id of the item, its points, their most }.
+local function Worn()
+	local worn = {}
 	for slot = 1, 19 do
 		local now, most = Safe(GetInventoryItemDurability, slot)
 		now, most = Clean(now), Clean(most)
-		if type(now) == "number" and type(most) == "number" then cur, max = cur + now, max + most end
+		if type(now) == "number" and type(most) == "number" then
+			worn[slot] = { id = Clean(Safe(GetInventoryItemID, "player", slot)), cur = now, max = most }
+		end
 	end
+	return worn
+end
+
+local function Durability()
+	local cur, max = 0, 0
+	for _, piece in pairs(Worn()) do cur, max = cur + piece.cur, max + piece.max end
 	return cur, max
 end
 
+-- A piece changed or taken off is no wear: only the same item in the same slot is compared.
 local function CheckWear(run)
-	local cur = Durability()
-	if run.durLast and cur < run.durLast then
-		run.wear = (run.wear or 0) + run.durLast - cur
+	local worn, lost = Worn(), 0
+	for slot, piece in pairs(worn) do
+		local before = run.dur and run.dur[slot]
+		if before and before.id == piece.id and piece.cur < before.cur then lost = lost + before.cur - piece.cur end
+	end
+	run.dur = worn
+	if lost > 0 then
+		run.wear = (run.wear or 0) + lost
 		Changed()
 	end
-	run.durLast = cur
 end
 
 -- What the tooltips of the worn items say a repair costs, by missing point (a game that tells it, else nil).
@@ -168,15 +187,19 @@ local function InstanceInfo()
 	return Clean(name), tonumber(Clean(mapID))
 end
 
-local function Trim()
-	local runs = Book().runs
-	while #runs > KEEP do
-		local drop
-		for index, run in ipairs(runs) do
-			if run.stop then drop = index break end
+local function Trim(guid)
+	local runs, count, index = Book().runs, 0, 1
+	for _, run in ipairs(runs) do
+		if run.char == guid then count = count + 1 end
+	end
+	while count > KEEP and index <= #runs do
+		local run = runs[index]
+		if run.char == guid and run.stop and not run.live then
+			table.remove(runs, index)
+			count = count - 1
+		else
+			index = index + 1
 		end
-		if not drop then return end
-		table.remove(runs, drop)
 	end
 end
 
@@ -186,12 +209,12 @@ local function NewRun(kind, place, mapID, at)
 	local run = { char = guid, charName = name, kind = kind, place = place or "?", mapID = mapID,
 		size = Members(), level = ns.Level(), start = at, secs = 0, coins = 0, quest = 0, items = {},
 		gather = { herb = 0, ore = 0, skin = 0, fish = 0 }, wear = 0, deaths = 0, inAt = (not afk) and at or nil }
-	run.durLast = Durability()
+	run.dur = Worn()
 	book.runs[#book.runs + 1] = run
 	if kind == "dungeon" then book.entries[#book.entries + 1] = at end
 	opened[kind] = run
 	gathered, other, moneyDelta = {}, nil, 0
-	Trim()
+	Trim(guid)
 	LearnRate()
 	Say("run start " .. kind .. " " .. tostring(run.place))
 	Changed()
@@ -199,12 +222,17 @@ local function NewRun(kind, place, mapID, at)
 end
 
 local function CloseRun(run, stopAt)
+	if run.live then -- (taken out before: already closed, only let go)
+		run.live, run.outAt, run.lastOut, run.seg, run.dur, run.left = nil, nil, nil, nil, nil, nil
+		opened[run.kind] = false
+		return
+	end
 	if not run.outAt then CheckWear(run) end
 	Account(run, Now())
 	run.stop = stopAt or Now()
 	LearnRate()
 	run.repair = ns.RunRepair(run)
-	run.inAt, run.outAt, run.lastOut, run.seg, run.durLast, run.left = nil, nil, nil, nil, nil, nil
+	run.inAt, run.outAt, run.lastOut, run.seg, run.dur, run.left = nil, nil, nil, nil, nil, nil
 	opened[run.kind] = false
 	if Book().debug and W and W.Print then
 		local counted = (run.coins or 0) + (run.quest or 0)
@@ -227,13 +255,14 @@ local function Revive(run, now)
 	if run.outAt and now - run.outAt > GAP then return CloseRun(run, run.outAt) end
 	if run.outAt then
 		run.outAt, run.seg = nil, now
-		run.durLast = Durability()
+		run.dur = Worn()
 	end
-	if not run.inAt and not afk then run.inAt = now end
+	if not run.inAt and not afk and not run.live then run.inAt = now end
 end
 
 -- Where you are: opens, resumes, leaves or closes the runs. After every loading screen.
 local function Evaluate()
+	if resumed ~= Book() then Resume() end
 	opened = {}
 	local now = Now()
 	local isIn, kind = Safe(IsInInstance)
@@ -300,8 +329,9 @@ local function LearnCopy(run, zu)
 end
 
 local function SeenUnit(unit)
-	local run = inside and Active()
-	if not run then return end
+	-- (a run taken out still tells a new copy)
+	local run = inside and Open("dungeon")
+	if not run or run.outAt then return end
 	local guid = Clean(Safe(UnitGUID, unit))
 	if type(guid) ~= "string" then return end
 	-- Creature-0-server-instance-zoneUID-npc-spawn
@@ -364,7 +394,26 @@ local function Fill(entry, link)
 		end
 	end
 	entry.vendor, entry.probable, entry.quality = vendor, probable, info.quality
+	entry.link = nil
 	return true
+end
+
+-- Not known by the game yet: its link is kept in the book until it is.
+local function Value(entry, id, link)
+	if Fill(entry, link) then return end
+	entry.link = link
+	pending[id] = pending[id] or {}
+	pending[id][entry] = true
+end
+
+function Resume()
+	resumed = Book()
+	for _, run in ipairs(Book().runs) do
+		for key, entry in pairs(run.items or {}) do
+			local id = tonumber(tostring(key):match("^%d+"))
+			if id and entry.link and not entry.vendor then Value(entry, id, entry.link) end
+		end
+	end
 end
 
 local function AddItem(run, link, count, source)
@@ -376,25 +425,20 @@ local function AddItem(run, link, count, source)
 		run.items[key] = entry
 	end
 	entry.count = entry.count + count
-	if not entry.vendor and not Fill(entry, link) then
-		local list = pending[id] or {}
-		pending[id] = list
-		local known
-		for _, waiting in ipairs(list) do known = known or waiting[1] == entry end
-		if not known then list[#list + 1] = { entry, link } end
-	end
+	if not entry.vendor then Value(entry, id, link) end
 	Say(("item %s x%d %s vendor=%s probable=%s"):format(key, count, source, tostring(entry.vendor), tostring(entry.probable)))
 	Changed()
 end
 
 local function ItemKnown(id)
-	local list = pending[tonumber(Clean(id)) or -1]
+	id = tonumber(Clean(id)) or -1
+	local list = pending[id]
 	if not list then return end
-	for index = #list, 1, -1 do
-		if Fill(list[index][1], list[index][2]) then table.remove(list, index) end
+	for entry in pairs(list) do
+		if entry.vendor or Fill(entry, entry.link) then list[entry] = nil end
 	end
+	if not next(list) then pending[id] = nil end
 	Changed()
-	if not list[1] then pending[tonumber(Clean(id))] = nil end
 end
 
 -- Messages ------------------------------------------------------------------------------------------------------------
@@ -445,10 +489,12 @@ local function OnLoot(text)
 	if not link or not link:find("|Hitem:", 1, true) then return end
 	local now = GetTime()
 	local source
-	if pushed then
-		source = now <= questUntil and "quest" or "pushed"
+	if pushed and now <= questUntil then
+		source = "quest"
 	elseif lootOpen or now <= lootUntil then
 		source = lootSource
+	elseif pushed then
+		return -- (a trade, the mail, a gift: not earned by the run)
 	else
 		source = "roll"
 	end
@@ -518,8 +564,10 @@ local function OnLootOpened()
 	local kind
 	if Clean(Safe(IsFishingLoot)) == true then
 		kind = "fish"
-	elseif spell and GetTime() - spell.at <= VALID[spell.kind] and (not prefix or prefix == SOURCE_OF[spell.kind]) then
+	elseif spell and GetTime() - spell.at <= VALID[spell.kind] and (not prefix or prefix == SOURCE_OF[spell.kind])
+		and (spell.guid == nil or spell.guid == guid) then
 		kind = spell.kind
+		spell.guid = guid or false
 	else
 		kind = KindByItems(prefix)
 	end
@@ -679,7 +727,7 @@ end
 
 -- What a run is worth, in copper: sure (the merchant's prices) and probable (the auction's where it is likely, an
 -- item already sold there at the price it really fetched), the repair taken off; gross is before the repair; gather
--- the part of the probable that is gathered; top the best item (topKey: which). parts says where it comes from, for
+-- the part of the probable that is gathered; top the dearest item, one of it (topKey: which). parts says where it comes from, for
 -- each way of counting: coins, quests, merchant (items, the gathered ones apart), plus (what the auction adds to the
 -- merchant's price), gather, repair; kindSure and kindProbable the gathered part by kind (skin, herb, ore, fish).
 function ns.RunValues(run)
@@ -700,13 +748,13 @@ function ns.RunValues(run)
 			local own = math.min(s, p)
 			vendorSure, vendorProb, plus = vendorSure + s, vendorProb + own, plus + p - own
 		end
-		if p > top then top, topKey = p, key end
+		if count > 0 and unitProb > top then top, topKey = unitProb, key end
 	end
 	local coins, quest = tonumber(run.coins) or 0, tonumber(run.quest) or 0
 	local base = coins + quest
 	local repair = ns.RunRepair(run) or 0
 	return { sure = base + sure - repair, probable = base + probable - repair, gross = base + probable,
-		gather = gather, top = top, topKey = topKey, secs = tonumber(run.secs) or 0, kindSure = kindSure, kindProbable = kindProb,
+		gather = gather, top = top, topKey = topKey, secs = ns.RunSecs(run), kindSure = kindSure, kindProbable = kindProb,
 		parts = {
 			sure = { coins = coins, quest = quest, merchant = vendorSure, plus = 0, gather = gatherSure, repair = repair },
 			probable = { coins = coins, quest = quest, merchant = vendorProb, plus = plus, gather = gather, repair = repair },
@@ -744,14 +792,14 @@ local function PartMeans(values)
 end
 
 -- Place by place for a character: runs, time, and the money by run and by hour (total over total time, not a mean
--- of ratios), sure and probable. An exceptional run (one item worth more than half of it and the run more than twice
--- the median of the others) is left out of the means, and counted: the means with it are given too (outs: those left
+-- of ratios), sure and probable. An exceptional run (one item worth more than half of it and its money by hour more
+-- than twice the median of the others) is left out of the means, and counted: the means with it are given too (outs: those left
 -- out, each { run, value }). skip: a run not counted at all (the one an end card tells about, against the others).
 -- Also: key, size (the usual group), kinds (what was gathered, by kind), parts (the means of each part of the money).
 function ns.BookSummary(charGUID, skip)
 	local groups, order = {}, {}
 	for _, run in ipairs(Book().runs) do
-		if run.char == charGUID and run ~= skip and not run.removed and (tonumber(run.secs) or 0) > 0 then
+		if run.char == charGUID and run ~= skip and not run.removed and ns.RunSecs(run) > 0 then
 			local key = tostring(run.kind) .. "|" .. tostring(run.place)
 			if not groups[key] then
 				groups[key] = { key = key, place = run.place, kind = run.kind, values = {}, runs = {} }
@@ -765,12 +813,12 @@ function ns.BookSummary(charGUID, skip)
 	local result = {}
 	for _, group in ipairs(order) do
 		local values, kept, left, outs = group.values, {}, 0, {}
-		local probables = {}
-		for index, value in ipairs(values) do probables[index] = value.probable end
+		local probables, rates = {}, {}
+		for index, value in ipairs(values) do probables[index], rates[index] = value.probable, value.probable / value.secs end
 		for index, value in ipairs(values) do
 			local others = {}
-			for at, probable in ipairs(probables) do if at ~= index then others[#others + 1] = probable end end
-			if #others > 0 and value.gross > 0 and value.top > value.gross / 2 and value.probable > 2 * Median(others) then
+			for at, rate in ipairs(rates) do if at ~= index then others[#others + 1] = rate end end
+			if #others > 0 and value.gross > 0 and value.top > value.gross / 2 and rates[index] > 2 * Median(others) then
 				left = left + 1
 				outs[#outs + 1] = { run = group.runs[index], value = value }
 			else
@@ -804,7 +852,7 @@ end
 function ns.BookRuns(charGUID, key)
 	local list = {}
 	for _, run in ipairs(Book().runs) do
-		if run.char == charGUID and not run.removed and (tonumber(run.secs) or 0) > 0 and (tostring(run.kind) .. "|" .. tostring(run.place)) == key then
+		if run.char == charGUID and not run.removed and ns.RunSecs(run) > 0 and (tostring(run.kind) .. "|" .. tostring(run.place)) == key then
 			list[#list + 1] = run
 		end
 	end
@@ -812,10 +860,16 @@ function ns.BookRuns(charGUID, key)
 	return list
 end
 
--- A run taken out of the means (kept in the book, marked): the player's own word.
+-- A run taken out of the means (kept in the book, marked): the player's own word. The one counting now is closed; a
+-- dungeon's stays "live" (Open) so that staying inside makes no second run and no second entry.
 function ns.BookRemove(run, removed)
 	if type(run) ~= "table" then return end
 	run.removed = removed ~= false or nil
+	if run.removed and not run.stop then
+		Account(run, Now())
+		run.inAt, run.stop = nil, Now()
+		if run.kind == "dungeon" then run.live = true else opened[run.kind] = false end
+	end
 	Changed()
 end
 
