@@ -464,19 +464,67 @@ function ns.Age(snapshot, id)
 	return L.AGE_HOURS:format(math.floor(seconds / 3600))
 end
 
--- Your own listing: its places, its comment; nil when you have none.
+-- Your own listing: its places (names, and ids: activity id -> true), its comment; nil when you have none.
 function ns.MyListing()
 	if not (Has("HasActiveEntryInfo") and Clean(Safe(C_LFGList.HasActiveEntryInfo)) == true) then return nil end
 	local info = Has("GetActiveEntryInfo") and Safe(C_LFGList.GetActiveEntryInfo)
-	if type(info) ~= "table" or U.IsSecret(info) then return { names = {} } end
-	local names = {}
+	if type(info) ~= "table" or U.IsSecret(info) then return { names = {}, ids = {} } end
+	local names, known = {}, {}
 	local ids = Clean(info.activityIDs)
 	for _, id in ipairs(type(ids) == "table" and ids or {}) do
-		local activity = type(Clean(id)) == "number" and ns.Activity(id)
-		if activity then names[#names + 1] = activity.name end
+		id = Clean(id)
+		local activity = type(id) == "number" and ns.Activity(id)
+		if activity then
+			names[#names + 1] = activity.name
+			known[id] = true
+		end
 	end
 	local comment = Clean(info.comment)
-	return { names = names, comment = type(comment) == "string" and comment or nil }
+	return { names = names, ids = known, newPlayerFriendly = Clean(info.newPlayerFriendly) == true,
+		comment = type(comment) == "string" and comment or nil }
+end
+
+-- Posting ---------------------------------------------------------------------------------------------------------
+-- Your listing, posted from Wanderer's window, only on your click (the game wants one: never done by itself), as the
+-- game's own form posts it: the place, and alone, your role told to the game first.
+
+-- Why you cannot post now ("NOT_LEADER": in a group, only its leader posts; "CANT_POST": the game offers no
+-- posting), else nil.
+function ns.CannotPost()
+	if not Has("CreateListing") then return "CANT_POST" end
+	if Clean(Safe(IsInGroup)) and not Clean(Safe(UnitIsGroupLeader, "player")) then return "NOT_LEADER" end
+	return nil
+end
+
+-- activity (an id) posted: a new listing, or one more place in yours. True when the game took it.
+function ns.Post(activity)
+	if type(activity) ~= "number" or ns.CannotPost() then return false end
+	if not Clean(Safe(IsInGroup)) and C_LFGListRoles and C_LFGListRoles.SetRoles then
+		local role = ns.Role()
+		Safe(C_LFGListRoles.SetRoles, { tank = role == "TANK", healer = role == "HEALER", dps = role == "DAMAGER" })
+	end
+	local mine = ns.MyListing()
+	calledAt = GetTime()
+	local ok, done
+	if mine then
+		local ids = {}
+		for id in pairs(mine.ids or {}) do ids[#ids + 1] = id end
+		if not (mine.ids and mine.ids[activity]) then ids[#ids + 1] = activity end
+		ok, done = pcall(C_LFGList.UpdateListing, { activityIDs = ids, newPlayerFriendly = mine.newPlayerFriendly or false })
+	else
+		ok, done = pcall(C_LFGList.CreateListing, { activityIDs = { activity }, newPlayerFriendly = false })
+	end
+	if ns.Changed then ns.Changed() end
+	return ok and Clean(done) ~= false
+end
+
+-- Your listing taken down. True when asked.
+function ns.Unpost()
+	if not Has("RemoveListing") then return false end
+	calledAt = GetTime()
+	local ok = pcall(C_LFGList.RemoveListing)
+	if ns.Changed then ns.Changed() end
+	return ok
 end
 
 -- Writing and inviting ------------------------------------------------------------------------------------------------

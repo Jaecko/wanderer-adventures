@@ -84,7 +84,7 @@ local LOCALES = {
 		SIGN_UP = "Sign up for %s",
 		SIGN_UP_ANY = "Sign up",
 		EDIT_LISTING = "Change my listing",
-		SIGN_UP_DESC = "Opens the game's group window, where you post your listing (the place is chosen there). Wanderer never posts for you.",
+		SIGN_UP_DESC = "Posts your listing for this place right from here, with your role. Nothing goes out without your click.",
 		GAME_WINDOW_DESC = "The game's own group window, as it is.",
 		GAME_AFTER_FIGHT = "The game's group window opens after the fight.",
 		GAME_ALREADY_OPEN = "The game's group window is already open: post your listing there.",
@@ -202,6 +202,13 @@ local LOCALES = {
 		CARD_OPEN = "See the book",
 		DUR_MIN = "%d min",
 		DUR_HOUR = "%d h %02d",
+		SIGN_UP_CHOOSE = "Choose a place first: your listing is posted for it.",
+		ADD_PLACE = "Add %s",
+		ADD_PLACE_DESC = "Adds this place to your listing: groups see you for each of its places.",
+		REMOVE_LISTING = "Remove my listing",
+		REMOVE_LISTING_DESC = "Takes your listing down: groups no longer see you.",
+		NOT_LEADER = "In a group, only its leader posts the listing.",
+		CANT_POST = "The game offers no group listing here.",
 	},
 }
 

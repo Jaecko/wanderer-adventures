@@ -969,17 +969,47 @@ local function DrawAge()
 	empty.status:SetText(words)
 end
 
+-- What "Sign up" does now: "post" (a new listing), "add" (the chosen place joins yours), "remove" (yours taken
+-- down), or nil (nothing it can do: no place chosen, or not the group's leader); and the place.
+local function SignUpAction()
+	local mine, activity = ns.MyListing(), chosen[page] and ns.Activity(chosen[page])
+	if ns.CannotPost() then return nil, activity, mine end
+	if mine then
+		if activity and not (mine.ids and mine.ids[chosen[page]]) then return "add", activity, mine end
+		return "remove", activity, mine
+	end
+	return activity and "post" or nil, activity, mine
+end
+
+local function SignUpClick()
+	local action = SignUpAction()
+	local done
+	if action == "post" or action == "add" then done = ns.Post(chosen[page])
+	elseif action == "remove" then done = ns.Unpost() end
+	Skin.Play(done and "click" or "refuse")
+end
+
+local function SignUpTip()
+	local action = SignUpAction()
+	local why = ns.CannotPost()
+	if why then return L[why] end
+	if action == "add" then return L.ADD_PLACE_DESC end
+	if action == "remove" then return L.REMOVE_LISTING_DESC end
+	return action and L.SIGN_UP_DESC or L.SIGN_UP_CHOOSE
+end
+
 local function DrawFoot()
-	local mine = ns.MyListing()
+	local action, activity, mine = SignUpAction()
 	if mine then
 		local names = #mine.names > 0 and table.concat(mine.names, ", ") or L.UNKNOWN_PLACE
 		mineText:SetText(L.MY_LISTING:format(Skin.Colorize(names, "gold")))
-		signUp:SetLabel(L.EDIT_LISTING)
 	else
 		mineText:SetText("")
-		local activity = chosen[page] and ns.Activity(chosen[page])
-		signUp:SetLabel(activity and L.SIGN_UP:format(activity.name) or L.SIGN_UP_ANY)
 	end
+	if action == "add" then signUp:SetLabel(L.ADD_PLACE:format(activity.name))
+	elseif action == "remove" then signUp:SetLabel(L.REMOVE_LISTING)
+	else signUp:SetLabel(activity and not mine and L.SIGN_UP:format(activity.name) or L.SIGN_UP_ANY) end
+	signUp:SetEnabled(action ~= nil)
 	languageButton:SetLabel(LanguageLabel())
 	-- (the age never runs under the right buttons: bounded by "Sign up", which grows with a place's name)
 	ageText:ClearAllPoints()
@@ -1185,9 +1215,8 @@ local function Create()
 	local gameWindow = Skin.SmallButton(window, L.GAME_WINDOW, ns.OpenGameSaid, L.GAME_WINDOW_DESC, 24)
 	gameWindow:SetPoint("TOPRIGHT", foot, "BOTTOMRIGHT", 0, -10)
 	ns.GameOpener(gameWindow, "WandererAdventuresGameWindow")
-	signUp = Skin.SmallButton(window, L.SIGN_UP_ANY, ns.OpenGameSaid, L.SIGN_UP_DESC, 24)
+	signUp = Skin.SmallButton(window, L.SIGN_UP_ANY, SignUpClick, SignUpTip, 24)
 	signUp:SetPoint("RIGHT", gameWindow, "LEFT", -8, 0)
-	ns.GameOpener(signUp, "WandererAdventuresSignUp")
 	mineText = Skin.Text(window, "GameTooltipTextSmall", "soft")
 	mineText:SetPoint("RIGHT", signUp, "LEFT", -12, 0)
 	mineText:SetPoint("LEFT", ageText, "RIGHT", 16, 0)
