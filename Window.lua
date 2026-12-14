@@ -936,6 +936,7 @@ end
 local function Scroll(delta)
 	listOffset = listOffset - delta
 	DrawList()
+	if Skin.RefreshHover then Skin.RefreshHover(list) end
 end
 
 -- The foot ------------------------------------------------------------------------------------------------------------
