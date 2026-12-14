@@ -468,20 +468,22 @@ end
 function ns.MyListing()
 	if not (Has("HasActiveEntryInfo") and Clean(Safe(C_LFGList.HasActiveEntryInfo)) == true) then return nil end
 	local info = Has("GetActiveEntryInfo") and Safe(C_LFGList.GetActiveEntryInfo)
-	if type(info) ~= "table" or U.IsSecret(info) then return { names = {}, ids = {} } end
+	-- (unreadable: it exists but its places are not known, never updated from an empty list, that would wipe them)
+	if type(info) ~= "table" or U.IsSecret(info) then return { names = {}, ids = {}, unreadable = true } end
 	local names, known = {}, {}
 	local ids = Clean(info.activityIDs)
 	for _, id in ipairs(type(ids) == "table" and ids or {}) do
 		id = Clean(id)
-		local activity = type(id) == "number" and ns.Activity(id)
-		if activity then
-			names[#names + 1] = activity.name
-			known[id] = true
+		if type(id) == "number" then
+			known[id] = true -- (every place stays in the list sent back, known to Wanderer or not)
+			local activity = ns.Activity(id)
+			if activity then names[#names + 1] = activity.name end
 		end
 	end
 	local comment = Clean(info.comment)
+	local voice = Clean(info.voiceMode)
 	return { names = names, ids = known, newPlayerFriendly = Clean(info.newPlayerFriendly) == true,
-		comment = type(comment) == "string" and comment or nil }
+		voiceMode = type(voice) == "number" and voice or nil, comment = type(comment) == "string" and comment or nil }
 end
 
 -- Posting ---------------------------------------------------------------------------------------------------------
@@ -504,13 +506,16 @@ function ns.Post(activity)
 		Safe(C_LFGListRoles.SetRoles, { tank = role == "TANK", healer = role == "HEALER", dps = role == "DAMAGER" })
 	end
 	local mine = ns.MyListing()
+	if mine and mine.unreadable then return false end
 	calledAt = GetTime()
 	local ok, done
 	if mine then
 		local ids = {}
 		for id in pairs(mine.ids or {}) do ids[#ids + 1] = id end
 		if not (mine.ids and mine.ids[activity]) then ids[#ids + 1] = activity end
-		ok, done = pcall(C_LFGList.UpdateListing, { activityIDs = ids, newPlayerFriendly = mine.newPlayerFriendly or false })
+		-- (what the game's own form sends back: your choice of voice stays)
+		ok, done = pcall(C_LFGList.UpdateListing, { activityIDs = ids, newPlayerFriendly = mine.newPlayerFriendly or false,
+			voiceMode = mine.voiceMode })
 	else
 		ok, done = pcall(C_LFGList.CreateListing, { activityIDs = { activity }, newPlayerFriendly = false })
 	end
