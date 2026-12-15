@@ -115,7 +115,7 @@ function ns.GuessRole()
 	local choice = W and W.PlayChoice and Safe(W.PlayChoice)
 	if type(choice) == "string" then
 		local branch, scale = choice:match("^(%d+):?(%a*)$")
-		if class == "DRUID" and scale:upper() == "BEAR" then return "TANK" end
+		if class == "DRUID" and scale and scale:upper() == "BEAR" then return "TANK" end
 		local role = class and BRANCH_ROLE[class] and BRANCH_ROLE[class][tonumber(branch)]
 		if role then return role end
 		if branch then return "DAMAGER" end

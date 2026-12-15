@@ -1292,7 +1292,7 @@ function WandererAdventures_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 21: Skin.Card, Skin.Help in the heading, ChangeEverywhere, the pad marks)
-	if (W.API or 1) < 21 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 27 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "adventures",
 		addon = ADDON,
