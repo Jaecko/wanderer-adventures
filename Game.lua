@@ -107,6 +107,9 @@ function ns.RefreshGameButton()
 	if not gameButton then return end
 	local settings = ns.Settings()
 	gameButton:SetShown(settings ~= nil and settings.enabled and settings.gameButton and true or false)
+	-- (the candidates waiting, told on it)
+	local count = ns.CandidateCount()
+	gameButton:SetLabel(count > 0 and (L.TITLE .. " (" .. count .. ")") or L.TITLE)
 end
 
 -- Made once the game's group window exists (it loads on demand), a child of it: shown and hidden with it.

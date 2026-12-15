@@ -539,6 +539,7 @@ local function Key(name)
 	if type(name) ~= "string" or U.IsSecret(name) then return nil end
 	return (name:gsub("%-.*$", "")):lower()
 end
+ns.Key = Key
 
 -- "write", "written", "answered" (where a conversation with that leader stands, this session).
 function ns.Talk(name)
@@ -612,7 +613,9 @@ events:SetScript("OnEvent", function(_, event, ...)
 		return
 	end
 	if event == "CHAT_MSG_WHISPER_INFORM" or event == "CHAT_MSG_WHISPER" then
-		local _, who = ...
+		local text, who = ...
+		-- (a candidate: from Wanderer Chat's own feed when it is there, which leaves out gold sellers; else from here)
+		if event == "CHAT_MSG_WHISPER" and ns.OnWhisper and not ns.Fed() then ns.OnWhisper(Clean(text), Clean(who), Clean((select(12, ...)))) end
 		local key = Key(Clean(who))
 		if not key then return end
 		if event == "CHAT_MSG_WHISPER_INFORM" then written[key] = true
@@ -626,6 +629,7 @@ events:SetScript("OnEvent", function(_, event, ...)
 		return
 	end
 	if event == "PLAYER_REGEN_DISABLED" and ns.InFight then ns.InFight() end
+	if (event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" or event == "GROUP_ROSTER_UPDATE") and ns.CandidatesCheck then ns.CandidatesCheck() end
 	if ns.Changed then ns.Changed() end
 end)
 
@@ -647,3 +651,376 @@ function ns.HookSearch()
 		asked = type(category) == "number" and { category = category, ids = places } or nil
 	end)
 end
+
+-- Filters ----------------------------------------------------------------------------------------------------
+-- The window's filters, kept for this character: for the groups "a place for my role", for the players alone the role they
+-- look for, for both their classes and "near my level". A filter only ever hides what the game says plainly: someone whose
+-- class, level or role the game hides (or leaves out) is never hidden. The window says how many are hidden.
+
+ns.LEVEL_GAP = 5 -- levels around yours that are "near my level"
+ns.CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
+
+-- The saved table (made whole: a missing part is an empty one).
+function ns.Filters()
+	local db = ns.DB()
+	local filters = type(db.filters) == "table" and db.filters or {}
+	db.filters = filters
+	filters.roles = type(filters.roles) == "table" and filters.roles or {}
+	filters.classes = type(filters.classes) == "table" and filters.classes or {}
+	return filters
+end
+
+-- How many filters are on (a role or a class ticked or more counts for one).
+function ns.FilterCount()
+	local filters = ns.Filters()
+	local count = (filters.room and 1 or 0) + (filters.level and 1 or 0)
+	if next(filters.roles) then count = count + 1 end
+	if next(filters.classes) then count = count + 1 end
+	return count
+end
+
+function ns.FilterClear()
+	local filters = ns.Filters()
+	filters.room, filters.level = nil, nil
+	wipe(filters.roles)
+	wipe(filters.classes)
+end
+
+-- Whether the filters hide a listing: kind "group", "solo" or "ad" (an ad of the chat: its class is the only thing known).
+function ns.Hidden(entry, kind)
+	local filters = ns.Filters()
+	-- A group with no free place for your role (the places the game does not say: kept).
+	if filters.room and kind == "group" then
+		local free = entry.free and entry.free[ns.Role()]
+		if free ~= nil and free <= 0 then return true end
+	end
+	-- A player alone who offers none of the roles ticked (no role said: kept).
+	if kind == "solo" and entry.offers and next(filters.roles) then
+		local said, wanted = false, false
+		for _, role in ipairs(ns.ROLES) do
+			if entry.offers[role] then
+				said = true
+				wanted = wanted or filters.roles[role] == true
+			end
+		end
+		if said and not wanted then return true end
+	end
+	if next(filters.classes) and entry.class and not filters.classes[entry.class] then return true end
+	if filters.level and entry.level and math.abs(entry.level - ns.Level()) > ns.LEVEL_GAP then return true end
+	return false
+end
+
+-- Chat, candidates, where -------------------------------------------------------------------------------------
+-- What comes from the public chat and from whispers, kept in memory only (never written to the disk): the group ads of the
+-- last minutes, the candidates who whisper you while your group is listed, and where a name is found by /who. All
+-- of it is read through Wanderer Chat (its recognition of ads, its quiet channels, its one /who): without it, only the
+-- candidates (read here from your whispers) work. Nothing is sent, invited or searched without the player's click.
+
+local AD_KEEP = 15 * 60 -- seconds an ad of the chat stays
+local AD_MOST = 100 -- ads kept (the oldest go first)
+local CANDIDATE_MOST = 50
+local WHERE_KEEP = 5 * 60 -- seconds an answer of /who stays
+local EXCERPT = 150
+
+local function Chat() return rawget(_G, "WandererChat") end
+
+-- A text of the chat: plain, cut at a whole letter.
+local function Excerpt(text)
+	text = U.PlainText(text)
+	if #text > EXCERPT then text = text:sub(1, EXCERPT):gsub("[\192-\255][\128-\191]*$", "") .. "..." end
+	return text
+end
+
+local function ClassOf(guid)
+	if type(guid) ~= "string" then return nil end
+	local _, class = Safe(GetPlayerInfoByGUID, guid)
+	class = Clean(class)
+	return type(class) == "string" and class or nil
+end
+
+-- Wanderer Chat's feed -----------------------------------------------------------------------------------------------
+
+local attached = false
+
+-- Whether the chat's feed gives the whispers (Chat there and on): else they are read here, from the game's event.
+function ns.Fed()
+	local chat = Chat()
+	return attached and type(chat) == "table" and chat.Active ~= nil and chat.Active() and true or false
+end
+
+-- Whether the ads are wanted and can be read.
+function ns.AdsOn()
+	local settings = ns.Settings()
+	return settings ~= nil and settings.enabled and settings.ads and ns.Fed() or false
+end
+
+local ads = {} -- a player's key -> { key, name, class, text, at, dungeons = { { name } } }
+
+local function PruneAds()
+	local now, count, oldest = GetTime(), 0, nil
+	for key, ad in pairs(ads) do
+		if now - ad.at > AD_KEEP then
+			ads[key] = nil
+		else
+			count = count + 1
+			if not oldest or ad.at < ads[oldest].at then oldest = key end
+		end
+	end
+	if count > AD_MOST and oldest then ads[oldest] = nil end
+end
+
+local function OnAd(line)
+	if line.me or not ns.AdsOn() then return end
+	local read = Chat().ReadAd(line.text)
+	local key = ns.Key(line.sender or line.who)
+	if not (read and key) then return end
+	-- (one a player: the latest)
+	ads[key] = { key = key, name = line.who or line.sender, class = ClassOf(line.guid), text = Excerpt(line.text), at = GetTime(),
+		dungeons = read.dungeons }
+	PruneAds()
+	if ns.Changed then ns.Changed() end
+end
+
+-- The listening begins once Wanderer Chat's table is there (it is made when the game has logged in, after the addons).
+function ns.AdsAttach()
+	local chat = Chat()
+	if attached or type(chat) ~= "table" or not (chat.Heard and chat.ReadAd and chat.Active) then return attached end
+	attached = true
+	chat.Heard(function(line)
+		if line.kind == "channel" then OnAd(line)
+		elseif line.kind == "whisper" then ns.OnWhisper(line.text, line.sender, line.guid) end
+	end)
+	return true
+end
+
+function ns.AdsChanged()
+	if not ns.AdsOn() then wipe(ads) end
+	if ns.Changed then ns.Changed() end
+end
+
+-- The place's name in an ad's (both folded: "Les Mortemines" and "Deadmines", the same words either way).
+local function Same(place, said)
+	place, said = U.Fold(place), U.Fold(said or "")
+	if place == "" or said == "" then return false end
+	if place == said then return true end
+	return (#said >= 5 and place:find(said, 1, true) ~= nil) or (#place >= 5 and said:find(place, 1, true) ~= nil)
+end
+
+-- The ads of a place (an activity), the newest first.
+function ns.AdsFor(activity)
+	local list = {}
+	if not (activity and ns.AdsOn()) then return list end
+	PruneAds()
+	for _, ad in pairs(ads) do
+		for _, dungeon in ipairs(ad.dungeons or {}) do
+			if Same(activity.name, dungeon.name) then
+				list[#list + 1] = ad
+				break
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.at ~= b.at then return a.at > b.at end
+		return a.key < b.key
+	end)
+	return list
+end
+
+-- "just now", "3 min ago" for a moment of GetTime().
+function ns.Since(at)
+	local seconds = math.max(0, GetTime() - at)
+	if seconds < 60 then return L.AGE_NOW end
+	if seconds < 3600 then return L.AGE_MINUTES:format(math.floor(seconds / 60)) end
+	return L.AGE_HOURS:format(math.floor(seconds / 3600))
+end
+
+-- Your candidates -------------------------------------------------------------------------------------------------------
+-- The whispers of players out of your group while your listing is up (you lead, or you are alone): name, class,
+-- the role they say or their class has only one, their words. No sound, no window opened.
+
+local candidates, dismissed = {}, {} -- a player's key -> { key, name, class, role, text, at } (dismissed: key -> true)
+
+-- (the words that say a role, in capitals; a text that says two roles says none)
+local ROLE_WORDS = {
+	TANK = { "TANK", "MT", "TANKING", "TANKEN" },
+	HEALER = { "HEAL", "HEALS", "HEALER", "HEALING", "SOIN", "SOINS", "SOIGNEUR", "HEILER", "HEILEN", "SANADOR", "CURA", "CURANDEIRO",
+		"GUARIGIONE", "ХИЛ", "ХИЛЛЕР", "ЛЕКАРЬ" },
+	DAMAGER = { "DPS", "DD", "DMG", "DAMAGE", "DEGATS", "DÉGÂTS", "SCHADEN", "DAÑO", "DANO", "DANNI", "ДПС", "ДД" },
+}
+-- (a class that has one role only)
+local ONLY_ROLE = { ROGUE = "DAMAGER", MAGE = "DAMAGER", WARLOCK = "DAMAGER", HUNTER = "DAMAGER" }
+
+function ns.SaidRole(text, class)
+	if type(text) == "string" and not U.IsSecret(text) then
+		local words = " " .. U.Upper(text):gsub("[%p%c]", " "):gsub("%s+", " ") .. " "
+		local found, count = nil, 0
+		for role, list in pairs(ROLE_WORDS) do
+			for _, word in ipairs(list) do
+				if words:find(" " .. word .. " ", 1, true) then
+					found, count = role, count + 1
+					break
+				end
+			end
+		end
+		if count == 1 then return found end
+		if count > 1 then return nil end
+	end
+	return class and ONLY_ROLE[class] or nil
+end
+
+local function InGroup(name)
+	return Clean(Safe(UnitInParty, name)) == true or Clean(Safe(UnitInRaid, name)) == true
+end
+
+-- Whether a group is listed by you (alone, or leading it), and its listing.
+function ns.Recruiting()
+	local mine = ns.MyListing()
+	if not mine then return false end
+	if Clean(Safe(IsInGroup)) and not Clean(Safe(UnitIsGroupLeader, "player")) then return false end
+	return true, mine
+end
+
+-- No place left: the group is as big as the largest place listed (5 when the game does not say).
+local function Complete(mine)
+	local size = 0
+	for id in pairs(mine.ids or {}) do
+		local activity = ns.Activity(id)
+		if activity and activity.size > size then size = activity.size end
+	end
+	if size <= 0 then size = 5 end
+	return (tonumber(Clean(Safe(GetNumGroupMembers))) or 0) >= size
+end
+
+-- The list given up (listing gone, group complete) or those who joined gone from it; true when something changed.
+function ns.CandidatesCheck()
+	if not next(candidates) and not next(dismissed) then return false end
+	local recruiting, mine = ns.Recruiting()
+	local changed = false
+	if not recruiting or Complete(mine) then
+		changed = next(candidates) ~= nil
+		wipe(candidates)
+		wipe(dismissed)
+	else
+		for key, candidate in pairs(candidates) do
+			if InGroup(candidate.name) then
+				candidates[key] = nil
+				changed = true
+			end
+		end
+	end
+	if changed and ns.RefreshGameButton then ns.RefreshGameButton() end
+	return changed
+end
+
+-- A whisper heard (text, sender, guid: each already clean, or nil when the game hides it).
+function ns.OnWhisper(text, sender, guid)
+	if type(text) ~= "string" or type(sender) ~= "string" or sender == "" then return end
+	local key = ns.Key(sender)
+	if not key or dismissed[key] then return end
+	if not candidates[key] then
+		-- (only while the listing is up and the group has room, from outside the group: a list of the sort is never started otherwise)
+		local recruiting, mine = ns.Recruiting()
+		if not recruiting or Complete(mine) or InGroup(sender) then return end
+		local count = 0
+		for _ in pairs(candidates) do count = count + 1 end
+		if count >= CANDIDATE_MOST then return end
+	end
+	local class = ClassOf(guid) or (candidates[key] and candidates[key].class)
+	local old = candidates[key]
+	candidates[key] = { key = key, name = old and old.name or sender, class = class, text = Excerpt(text), at = GetTime(),
+		role = ns.SaidRole(text, class) or (old and old.role) }
+	if ns.RefreshGameButton then ns.RefreshGameButton() end
+	if ns.Changed then ns.Changed() end
+end
+
+-- The candidates, the newest first.
+function ns.Candidates()
+	ns.CandidatesCheck()
+	local list = {}
+	for _, candidate in pairs(candidates) do list[#list + 1] = candidate end
+	table.sort(list, function(a, b)
+		if a.at ~= b.at then return a.at > b.at end
+		return a.key < b.key
+	end)
+	return list
+end
+
+function ns.CandidateCount()
+	local count = 0
+	for _ in pairs(ns.Candidates()) do count = count + 1 end
+	return count
+end
+
+function ns.Dismiss(key)
+	candidates[key] = nil
+	dismissed[key] = true
+	if ns.RefreshGameButton then ns.RefreshGameButton() end
+	if ns.Changed then ns.Changed() end
+end
+
+-- Where is it? -----------------------------------------------------------------------------------------------------------
+-- A /who on one name, asked by the player's click only, through Wanderer Chat's piece (the game's delay, the game's own list
+-- of friends left closed). The answer is kept 5 minutes: { at, zone, level, class } or { at, miss = true, silent }.
+
+local located = {} -- a name's key -> the answer
+local asking -- the key being asked
+
+function ns.CanLocate()
+	local chat = Chat()
+	return type(chat) == "table" and chat.Who ~= nil
+end
+
+function ns.Located(name)
+	local key = ns.Key(name)
+	local found = key and located[key]
+	if found and GetTime() - found.at > WHERE_KEEP then
+		located[key], found = nil, nil
+	end
+	return found, key ~= nil and key == asking
+end
+
+-- True when the question went out.
+function ns.Locate(name)
+	local key = ns.Key(name)
+	local chat = Chat()
+	if not (key and ns.CanLocate()) or asking then return false end
+	asking = key
+	local done = function(entry, dropped, silent)
+		if asking == key then asking = nil end
+		-- (another question took its place: nothing learned; the game silent: said as such, never as "not online")
+		if entry then located[key] = { at = GetTime(), zone = entry.zone, level = entry.level, class = entry.class }
+		elseif not dropped then located[key] = { at = GetTime(), miss = true, silent = silent } end
+		if ns.Changed then ns.Changed() end
+	end
+	if not chat.Who(name, done) then
+		asking = nil
+		return false
+	end
+	if ns.Changed then ns.Changed() end
+	return true
+end
+
+-- Whether a question is out now (the others wait: one /who at a time).
+function ns.Locating() return asking ~= nil end
+
+-- The answer told in a few words ("Stormwind, level 24"), or why not (nil: nothing asked or kept).
+function ns.WhereWords(name)
+	local found, now = ns.Located(name)
+	if now then return L.WHERE_LOOKING end
+	if not found then return nil end
+	if found.miss then return found.silent and L.WHERE_SILENT or L.WHERE_NONE end
+	local words = found.zone and found.zone ~= "" and found.zone or L.UNKNOWN_PLACE
+	if found.level then words = words .. ", " .. L.LEVEL_SHORT:format(tostring(found.level)) end
+	return words
+end
+
+-- A class the game gave only in the answer (a name's class when the listing hid it).
+function ns.LocatedClass(name)
+	local found = ns.Located(name)
+	return found and found.class or nil
+end
+
+-- Listening begins when the world is there (Wanderer Chat's table is made at login).
+local entering = CreateFrame("Frame")
+entering:RegisterEvent("PLAYER_ENTERING_WORLD")
+entering:SetScript("OnEvent", function() ns.AdsAttach() end)
