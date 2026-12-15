@@ -61,7 +61,11 @@ end
 -- Our button opening the game's group window. Its own click (no overlay: a fight, the window already open, a
 -- game without that button) only says what to do.
 function ns.GameOpener(under, name)
-	under.padBinding = function() return "TOGGLEGROUPFINDER" end
+	-- (the window already open: the game's key would close it; our own press then says where it is)
+	under.padBinding = function()
+		local frame = rawget(_G, "LFGParentFrame")
+		return not (frame and frame:IsShown()) and "TOGGLEGROUPFINDER" or nil
+	end
 	-- (a secure button made in a fight could not be hidden: made after it)
 	if InCombatLockdown() then
 		U.AfterFight(name, function() ns.GameOpener(under, name) end)

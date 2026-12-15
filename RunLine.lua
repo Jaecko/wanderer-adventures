@@ -147,6 +147,8 @@ end
 
 local function MakeCard()
 	card = Skin.CreateWindow("WandererAdventuresRunCard", "MEDIUM")
+	-- (it comes alone: the touchpad, or Shift and View, goes to it first)
+	if Skin.PadNotice then Skin.PadNotice(card) end
 	Skin.Sounds(card, Skin.SOUNDS.open, Skin.SOUNDS.close)
 	Skin.Dress(card, { "TOP", UIParent, "TOP", 0, -150 })
 	local _, title, margin = Skin.Header(card, "Wanderer", "")

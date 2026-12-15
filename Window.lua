@@ -804,7 +804,9 @@ local function Card(index)
 	card.down:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", after, 16)
 	card.down:SetPoint("RIGHT", card.join, "LEFT", -12, 0)
 	if card.down.SetWordWrap then card.down:SetWordWrap(false) end
-	Skin.Tooltip(card.join, L.ROW_GROUP_DESC)
+	-- (a controller stops on this button, greyed too, never on the card: the card's words are told there)
+	card.join.padTip = true
+	Skin.Tooltip(card.join, function() return U.UsingPad and U.UsingPad() and card.tip or L.ROW_GROUP_DESC end)
 	card:SetScript("OnEnter", function(self) Skin.ShowTip(self, self.tip) end)
 	card:SetScript("OnLeave", function(self) Skin.HideTip(self, true) end)
 	card.plainEdge = Skin.GameWindows() and 0 or 0.07
