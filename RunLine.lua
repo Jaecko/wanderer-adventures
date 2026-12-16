@@ -134,10 +134,9 @@ end
 
 local CARD_W = 580
 
-local function Box(parent, left, width, top)
+local function Box(parent)
 	local box = Skin.Panel(parent)
-	box:SetSize(width, 54)
-	box:SetPoint("TOPLEFT", parent, "TOPLEFT", left, -top)
+	box:SetSize(100, 54)
 	box.caption = Skin.Text(box, "GameTooltipTextSmall", "muted")
 	box.caption:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -8)
 	box.value = Skin.Text(box, "GameTooltipHeaderText", "text")
@@ -145,44 +144,58 @@ local function Box(parent, left, width, top)
 	return box
 end
 
-local function MakeCard()
-	card = Skin.CreateWindow("WandererAdventuresRunCard", "MEDIUM")
+-- The card's pieces, made once (it comes alone: a passing dialog of the family's one maker).
+local function BuildCard(self)
 	-- (it comes alone: the touchpad, or Shift and View, goes to it first)
-	if Skin.PadNotice then Skin.PadNotice(card) end
-	Skin.Sounds(card, Skin.SOUNDS.open, Skin.SOUNDS.close)
-	Skin.Dress(card, { "TOP", UIParent, "TOP", 0, -150 })
-	local _, title, margin = Skin.Header(card, "Wanderer", "")
-	card.title = title
-	local top = (Skin.GameWindows and Skin.GameWindows()) and 40 or margin + 44
-	card.sub = Skin.Text(card, "GameTooltipText", "muted")
-	card.sub:SetPoint("TOPLEFT", card, "TOPLEFT", margin, -top)
-	local inner = CARD_W - 2 * margin
-	local width = math.floor((inner - 20) / 3)
-	card.boxes = {
-		Box(card, margin, width, top + 28), Box(card, margin + width + 10, width, top + 28), Box(card, margin + 2 * (width + 10), width, top + 28),
-	}
-	card.boxes[1].caption:SetText(L.CARD_THIS)
-	card.boxes[2].caption:SetText(L.COL_PER_HOUR)
-	card.boxes[3].caption:SetText(L.CARD_AVERAGE)
-	card.parts = Skin.Text(card, "GameTooltipText", "soft")
-	card.parts:SetPoint("TOPLEFT", card, "TOPLEFT", margin, -(top + 28 + 54 + 12))
-	card.parts:SetWidth(inner)
-	card.parts:SetJustifyH("LEFT")
-	card.open = Skin.Button(card, L.CARD_OPEN, function()
-		local run = card.run
-		card:Hide()
+	if Skin.PadNotice then Skin.PadNotice(self) end
+	self.sub = Skin.Text(self, "GameTooltipText", "muted")
+	self.sub:SetJustifyH("LEFT")
+	self.boxes = { Box(self), Box(self), Box(self) }
+	self.boxes[1].caption:SetText(L.CARD_THIS)
+	self.boxes[2].caption:SetText(L.COL_PER_HOUR)
+	self.boxes[3].caption:SetText(L.CARD_AVERAGE)
+	self.parts = Skin.Text(self, "GameTooltipText", "soft")
+	self.parts:SetJustifyH("LEFT")
+	self.parts:SetJustifyV("TOP")
+	self.open = Skin.Button(self, L.CARD_OPEN, function()
+		local run = self.run
+		self:Hide()
 		if not run then return end
 		if ns.Open then ns.Open("carnet") end
 		if ns.Carnet then ns.Carnet.Choose(run.kind, run.place) end
 	end, "main", 140)
-	card.open:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -margin, margin)
-	card.skip = Skin.Button(card, L.CARD_SKIP, function()
-		if card.run then ns.BookRemove(card.run) end
-		card:Hide()
+	self.open:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -self.margin, self.margin)
+	self.skip = Skin.Button(self, L.CARD_SKIP, function()
+		if self.run then ns.BookRemove(self.run) end
+		self:Hide()
 	end, nil, 140)
-	card.skip:SetPoint("RIGHT", card.open, "LEFT", -10, 0)
-	Skin.Tooltip(card.skip, L.CARD_SKIP_DESC)
-	card:SetSize(CARD_W, top + 28 + 54 + 12 + 40 + 16 + 30 + margin)
+	self.skip:SetPoint("RIGHT", self.open, "LEFT", -10, 0)
+	Skin.Tooltip(self.skip, L.CARD_SKIP_DESC)
+end
+
+-- Every piece for its words: the three boxes sharing the width, the sentence under them wrapped, the height what they make.
+local function LayoutCard(self, width)
+	local margin, top = self.margin, self.bodyTop
+	local inner = width - 2 * margin
+	local boxW = math.floor((inner - 20) / 3)
+	self.sub:ClearAllPoints()
+	self.sub:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -top)
+	self.sub:SetWidth(inner)
+	for index, box in ipairs(self.boxes) do
+		box:SetSize(boxW, 54)
+		box:ClearAllPoints()
+		box:SetPoint("TOPLEFT", self, "TOPLEFT", margin + (index - 1) * (boxW + 10), -(top + 28))
+	end
+	self.parts:ClearAllPoints()
+	self.parts:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -(top + 28 + 54 + 12))
+	self.parts:SetWidth(inner)
+	local partsH = math.max(40, math.ceil(self.parts:GetStringHeight() or 0))
+	self:SetHeight(top + 28 + 54 + 12 + partsH + 16 + 30 + margin)
+end
+
+local function MakeCard()
+	card = Skin.Window({ name = "WandererAdventuresRunCard", kind = "dialog", title = "", point = { "TOP", UIParent, "TOP", 0, -150 },
+		width = CARD_W, height = 300, Build = BuildCard, Layout = function(self, width) LayoutCard(self, width) end })
 end
 
 -- "Of which X in skins (8 skinnings) and Y of items for a merchant."
@@ -220,6 +233,8 @@ local function ShowCard(run)
 	card.boxes[2].value:SetText(good and Skin.Colorize(Money(hour), "good") or Money(hour))
 	card.boxes[3].value:SetText(before and Money(before.perHour[mode]) or Skin.Colorize(L.CARD_NONE, "muted"))
 	card.parts:SetText(Parts(run, values, mode))
+	-- (its words changed: laid again, high enough for them)
+	card.Adapt()
 	card:Show()
 end
 

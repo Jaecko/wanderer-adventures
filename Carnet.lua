@@ -13,9 +13,10 @@ local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
 
 local HEAD_H = 44
-local MAIN_ROWS, MAIN_ROW = 5, 34
-local RUN_ROWS, RUN_ROW = 6, 24
+local MAIN_ROWS, MAIN_ROW_LEAST, MAIN_MOST = 5, 38, 12 -- (the places' rows at first, a row's height, the most it grows to)
+local RUN_ROWS, RUN_ROW, RUN_MOST = 6, 24, 20
 local GAP = 12
+local MAIN_FIRST, PANEL_LEAST, CARNET_WORDS = 530, 290, 330 -- (the height left under the heading at first; a panel's least height; the room the heading's words need beside the controls)
 local KINDS = { "skin", "herb", "ore", "fish" }
 -- (the bars of the money's origin: gold for what is picked up, silver for the merchant's, blue for the auction's)
 local BAR = { coins = { 0.88, 0.72, 0.38 }, quest = { 0.88, 0.72, 0.38 }, merchant = { 0.79, 0.8, 0.83 }, plus = { 0.56, 0.7, 0.88 },
@@ -28,6 +29,13 @@ local carnet, main, runsTable, runsPanel, partsPanel, empty, choices, tourButton
 local selected -- the place chosen ("kind|place")
 local list = {} -- the places, as drawn
 local parts = {} -- the bars of the money's origin
+local drawn, drawnMost = {}, 1 -- (what they show, and the longest one)
+local headH = HEAD_H
+local mainRow = MAIN_ROW_LEAST -- (a place's row: its name and, under it, its group and levels: as tall as two lines of words)
+local barsRoom = 200 -- (the height the money's bars share)
+local rowRoom = 300 -- (the width of a bar's row in the money panel)
+local shownRow, shownMode -- (the place chosen and the way of counting, as last gathered: what the rows are drawn from)
+local laid = {} -- (the room last given, and the height the notes took then)
 
 -- Words -------------------------------------------------------------------------------------------------------------
 
@@ -166,7 +174,8 @@ end
 
 -- The page ----------------------------------------------------------------------------------------------------------
 
--- Made once, in the window's own area (under its rule): width and height are that area's.
+-- Made once, in the window's own area (under its rule): width and height are that area's at first; Carnet.Layout lays it
+-- for any other.
 function Carnet.Build(window, anchor, width, height)
 	carnet = CreateFrame("Frame", nil, window)
 	carnet:SetSize(width, height)
@@ -178,62 +187,59 @@ function Carnet.Build(window, anchor, width, height)
 	carnet.title:SetText(L.CARNET_TITLE)
 	carnet.sub = Skin.Text(carnet, "GameTooltipText", "muted")
 	carnet.sub:SetPoint("TOPLEFT", carnet.title, "BOTTOMLEFT", 0, -4)
+	carnet.sub:SetJustifyH("LEFT")
 	carnet.sub:SetText(L.CARNET_SUB)
 	tourButton = Skin.SmallButton(carnet, L.TOUR_START, function() ns.BookTour() end, L.TOUR_DESC, 26)
-	tourButton:SetPoint("TOPRIGHT", carnet, "TOPRIGHT", 0, 0)
 	hourPanel = Skin.Panel(carnet)
 	hourPanel:SetHeight(26)
 	hourPanel.text = Skin.Text(hourPanel, "GameTooltipText", "good")
 	hourPanel.text:SetPoint("CENTER")
-	hourPanel:SetPoint("RIGHT", tourButton, "LEFT", -10, 0)
 	choices = Skin.Choices(carnet, { { "sure", L.BOOK_SURE }, { "probable", L.BOOK_PROBABLE } }, function(key)
 		ns.BookMode(key)
 		Carnet.Draw()
 	end, 26)
-	choices:SetPoint("RIGHT", hourPanel, "LEFT", -10, 0)
 	-- The places.
+	local probe = Skin.Text(carnet, "GameTooltipText", "text")
+	probe:Hide()
+	local _, size = probe:GetFont()
+	mainRow = math.max(MAIN_ROW_LEAST, 2 * math.ceil((tonumber(size) or 12) * 1.15) + 10)
 	main = Skin.Table(carnet, {
-		width = width, rows = MAIN_ROWS, rowHeight = MAIN_ROW, icon = false, nameTitle = L.COL_PLACE,
+		width = width, rows = MAIN_ROWS, most = MAIN_MOST, rowHeight = mainRow, icon = false, nameTitle = L.COL_PLACE, nameLeast = 270,
 		columns = {
-			{ key = "runs", title = L.COL_RUNS, width = 50 }, { key = "avg", title = L.COL_AVG, width = 90 },
-			{ key = "run", title = L.COL_PER_RUN, width = 150 }, { key = "hour", title = L.COL_PER_HOUR, width = 150 },
-			{ key = "gather", title = L.COL_GATHER, width = 150 },
+			{ key = "runs", title = L.COL_RUNS, width = 50, drop = 1 }, { key = "avg", title = L.COL_AVG, width = 90, drop = 2 },
+			{ key = "run", title = L.COL_PER_RUN, width = 150, grow = 1 }, { key = "hour", title = L.COL_PER_HOUR, width = 150, grow = 1 },
+			{ key = "gather", title = L.COL_GATHER, width = 150, drop = 3 },
 		},
 		onClick = function(entry)
 			selected = entry.key
 			Carnet.Draw()
 		end,
-		onDraw = function() Carnet.Draw() end,
+		onDraw = function() Carnet.Paint() end,
 	})
-	main:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -HEAD_H)
 	-- Under them: the runs of the place chosen, and where its money comes from.
-	local top = HEAD_H + 18 + MAIN_ROWS * MAIN_ROW + GAP
-	local leftW = math.floor((width - GAP) * 0.53)
-	local panelH = height - top
 	runsPanel = Skin.Panel(carnet)
-	runsPanel:SetSize(leftW, panelH)
-	runsPanel:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -top)
 	runsPanel.title = Heading(runsPanel)
 	runsTable = Skin.Table(runsPanel, {
-		width = leftW - 28, rows = RUN_ROWS, rowHeight = RUN_ROW, icon = false, nameTitle = L.COL_WHEN, action = 28,
+		width = 100, rows = RUN_ROWS, most = RUN_MOST, rowHeight = RUN_ROW, icon = false, nameTitle = L.COL_WHEN, action = 28, nameLeast = 80,
 		columns = {
-			{ key = "group", title = L.COL_GROUP, width = 84, justify = "LEFT" }, { key = "time", title = L.COL_TIME, width = 64 },
+			{ key = "group", title = L.COL_GROUP, width = 84, justify = "LEFT", drop = 2 }, { key = "time", title = L.COL_TIME, width = 64, drop = 1 },
 			{ key = "gain", title = L.COL_GAIN, width = 120 },
 		},
 		onClick = function() end,
-		onDraw = function() Carnet.Draw() end,
+		onDraw = function() Carnet.Paint() end,
 	})
 	runsTable:SetPoint("TOPLEFT", runsPanel, "TOPLEFT", 14, -36)
-	for _, row in ipairs(runsTable.rows) do
-		if row.action then Skin.Tooltip(row.action, L.REMOVE_RUN) end
-	end
+	runsTable:EachRow(function(row)
+		if row.action then
+			row.action:SetHeight(RUN_ROW - 6)
+			Skin.Tooltip(row.action, L.REMOVE_RUN)
+		end
+	end)
 	runsPanel.note = Skin.Text(runsPanel, "GameTooltipTextSmall", "warn")
 	runsPanel.note:SetPoint("BOTTOMLEFT", runsPanel, "BOTTOMLEFT", 14, 12)
 	runsPanel.note:SetPoint("RIGHT", runsPanel, "RIGHT", -14, 0)
 	runsPanel.note:SetJustifyH("LEFT")
 	partsPanel = Skin.Panel(carnet)
-	partsPanel:SetSize(width - leftW - GAP, panelH)
-	partsPanel:SetPoint("TOPRIGHT", carnet, "TOPRIGHT", 0, -top)
 	partsPanel.title = Heading(partsPanel, L.MONEY_WHERE)
 	for index = 1, 6 do parts[index] = PartRow(partsPanel, index) end
 	partsPanel.rule = Skin.Rule(partsPanel, false, 0.2)
@@ -252,9 +258,97 @@ function Carnet.Build(window, anchor, width, height)
 	-- A book still empty (or off): what to do.
 	empty = Skin.Text(carnet, "GameTooltipText", "soft")
 	empty:SetPoint("TOP", carnet, "TOP", 0, -140)
-	empty:SetWidth(math.min(width - 80, 620))
 	empty:SetJustifyH("CENTER")
+	Carnet.Layout(width, height)
 	return carnet
+end
+
+-- The places' bars of money, as long as the money is (from what was drawn last): drawn again when the room changed.
+local function FillBars()
+	-- (the words and the amounts as wide as the longest of them, at least the share of the room each had)
+	local widest, amounts = 0, 0
+	for index, row in ipairs(parts) do
+		if drawn[index] and row:IsShown() then
+			widest = math.max(widest, U.Measure(row.label, "GetStringWidth", 0))
+			amounts = math.max(amounts, U.Measure(row.amount, "GetStringWidth", 0))
+		end
+	end
+	-- (the bars as far apart as the height allows: the panel is not left empty under them)
+	local count = 0
+	for index = 1, #parts do if drawn[index] then count = count + 1 end end
+	local pitch = math.max(20, math.min(26 + math.max(0, math.floor((barsRoom - 150) / math.max(count, 4))), 60, math.floor(barsRoom / 5)))
+	for index, row in ipairs(parts) do row:SetPoint("TOPLEFT", partsPanel, "TOPLEFT", 14, -(44 + (index - 1) * pitch)) end
+	local labelW = math.min(math.floor(rowRoom * 0.5), math.max(132, math.min(200, math.floor(rowRoom * 0.37)), math.ceil(widest) + 4))
+	local amountW = math.min(math.floor(rowRoom * 0.4), math.max(90, math.min(150, math.floor(rowRoom * 0.32)), math.ceil(amounts) + 4))
+	for index, row in ipairs(parts) do
+		row.label:SetWidth(labelW)
+		row.amount:SetWidth(amountW)
+		local part = drawn[index]
+		if part and row:IsShown() then
+			local room = row.track:GetWidth()
+			row.fill:SetWidth(math.max(1, (room and room > 0 and room or 100) * math.min(1, part[3] / drawnMost)))
+		end
+	end
+end
+
+-- The heading's pieces: one line when the words and the three controls have the room, else the controls under the words.
+-- Returns the height it takes.
+local function LayoutHead(width)
+	local controls = choices:GetWidth() + 10 + hourPanel:GetWidth() + 10 + tourButton:GetWidth()
+	local room = width - controls - 16
+	local wide = room >= CARNET_WORDS
+	carnet.sub:SetWidth(wide and room or width)
+	tourButton:ClearAllPoints()
+	hourPanel:ClearAllPoints()
+	choices:ClearAllPoints()
+	if wide then
+		tourButton:SetPoint("TOPRIGHT", carnet, "TOPRIGHT", 0, 0)
+		hourPanel:SetPoint("RIGHT", tourButton, "LEFT", -10, 0)
+		choices:SetPoint("RIGHT", hourPanel, "LEFT", -10, 0)
+		local words = (carnet.title:GetHeight() or 18) + 4 + (carnet.sub:GetHeight() or 14)
+		return math.max(HEAD_H, math.floor(words + 10))
+	end
+	local words = math.floor((carnet.title:GetHeight() or 18) + 4 + (carnet.sub:GetHeight() or 14) + 8)
+	choices:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -words)
+	hourPanel:SetPoint("LEFT", choices, "RIGHT", 10, 0)
+	tourButton:SetPoint("LEFT", hourPanel, "RIGHT", 10, 0)
+	return words + 26 + 10
+end
+
+-- Every piece for this room: the places as many rows as fit, the two panels under them (the runs' list taller, the
+-- money's bars further apart), the bars drawn again.
+function Carnet.Layout(width, height)
+	if not carnet then return end
+	width, height = math.floor(width), math.floor(height)
+	laid.width, laid.height, laid.busy = width, height, true
+	carnet:SetSize(width, height)
+	headH = LayoutHead(width)
+	empty:SetWidth(math.max(120, math.min(width - 80, 620)))
+	-- (the extra height shared: most to the places' rows, the rest to the panels)
+	local avail = height - headH - GAP
+	local rows = math.max(3, math.min(MAIN_MOST, MAIN_ROWS + math.floor((avail - MAIN_FIRST) * 0.7 / mainRow + 0.5)))
+	main:ClearAllPoints()
+	main:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -headH)
+	main:Resize(width, 18 + rows * mainRow)
+	local top = headH + 18 + rows * mainRow + GAP
+	local panelH = math.max(PANEL_LEAST, height - top)
+	local leftW = math.floor((width - GAP) * 0.53)
+	runsPanel:SetSize(leftW, panelH)
+	runsPanel:ClearAllPoints()
+	runsPanel:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -top)
+	runsPanel.note:SetWidth(leftW - 28)
+	local reserve = math.max(60, (runsPanel.note:GetStringHeight() or 0) + 16)
+	runsTable:Resize(leftW - 28, panelH - 36 - reserve)
+	partsPanel:SetSize(width - leftW - GAP, panelH)
+	partsPanel:ClearAllPoints()
+	partsPanel:SetPoint("TOPRIGHT", carnet, "TOPRIGHT", 0, -top)
+	rowRoom = width - leftW - GAP - 28
+	-- (the bars further apart as the panel is tall; never into the line of the total)
+	local noteH = (partsPanel.note:GetStringHeight() or 0)
+	local ruleOff = math.max(96, 12 + noteH + 8 + (partsPanel.total:GetHeight() or 16) + 14)
+	partsPanel.rule:SetPoint("BOTTOMLEFT", partsPanel, "BOTTOMLEFT", 14, ruleOff)
+	barsRoom = panelH - ruleOff - 44 - 20
+	FillBars()
 end
 
 local function DrawHeader(on)
@@ -329,6 +423,7 @@ local function DrawParts(mode, current)
 	if means.repair > 0 then shown[#shown + 1] = { "repair", L.PART_REPAIR, means.repair } end
 	local most = 1
 	for _, part in ipairs(shown) do most = math.max(most, part[3]) end
+	drawn, drawnMost = shown, most
 	for index, row in ipairs(parts) do
 		local part = shown[index]
 		row:SetShown(part ~= nil)
@@ -342,13 +437,25 @@ local function DrawParts(mode, current)
 				c = Skin.COLORS[part[1] == "gather" and "good" or "bad"]
 			end
 			row.fill:SetColorTexture(c[1], c[2], c[3], 1)
-			local room = row.track:GetWidth()
-			row.fill:SetWidth(math.max(1, (room and room > 0 and room or 100) * math.min(1, part[3] / most)))
 			row.fill:SetShown(part[3] > 0)
 		end
 	end
+	FillBars()
 	partsPanel.totalValue:SetText(Money(current.perRun[mode]))
 	partsPanel.note:SetText(mode == "probable" and L.NOTE_PROBABLE or L.NOTE_SURE)
+end
+
+-- The rows, from what Carnet.Draw last gathered (also as the room changes: nothing asked of the book again).
+function Carnet.Paint()
+	if not (carnet and shownRow) then return end
+	DrawMain(shownMode, shownRow)
+	DrawRuns(shownMode, shownRow)
+	DrawParts(shownMode, shownRow)
+	-- (the notes' height decides the room left to the runs and to the bars: laid again when it changed)
+	local runNote, partNote = math.floor(runsPanel.note:GetStringHeight() or 0), math.floor(partsPanel.note:GetStringHeight() or 0)
+	if (runNote ~= laid.runNote or partNote ~= laid.partNote) and laid.width and not laid.busy then
+		Carnet.Layout(laid.width, laid.height)
+	end
 end
 
 function Carnet.Draw()
@@ -356,25 +463,25 @@ function Carnet.Draw()
 	bands = nil
 	local on = ns.BookOn()
 	DrawHeader(on)
+	if LayoutHead(carnet:GetWidth()) ~= headH and laid.width then Carnet.Layout(laid.width, laid.height) end
 	list = on and ns.BookSummary(ns.BookMe()) or {}
 	local mode = ns.BookMode()
 	table.sort(list, function(a, b)
 		if a.perHour[mode] ~= b.perHour[mode] then return a.perHour[mode] > b.perHour[mode] end
 		return tostring(a.place) < tostring(b.place)
 	end)
-	local current = Chosen()
-	selected = current and current.key or nil
-	main:SetShown(current ~= nil)
-	runsPanel:SetShown(current ~= nil)
-	partsPanel:SetShown(current ~= nil)
-	empty:SetShown(current == nil)
-	if not current then
+	local row = Chosen()
+	selected = row and row.key or nil
+	shownRow, shownMode = row, mode
+	main:SetShown(row ~= nil)
+	runsPanel:SetShown(row ~= nil)
+	partsPanel:SetShown(row ~= nil)
+	empty:SetShown(row == nil)
+	if not row then
 		empty:SetText(on and L.CARNET_EMPTY or L.BOOK_OFF)
 		return
 	end
-	DrawMain(mode, current)
-	DrawRuns(mode, current)
-	DrawParts(mode, current)
+	Carnet.Paint()
 end
 
 -- Something counted changed while the page is looked at.
