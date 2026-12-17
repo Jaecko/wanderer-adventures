@@ -1,10 +1,15 @@
-# Wanderer Adventures 1.0.6
+# Wanderer Adventures 1.0.9
 
-### Changed
-- "Sign up" now posts your listing right from the Adventures window, with your role, on your click: then "Add <place>" adds the chosen place to it and "Remove my listing" takes it down. The game's window is no longer needed.
-- Follows Wanderer's new colour vision setting (Wanderer 1.4.162).
-### Fixed
-- A druid with an imported Pawn scale chosen no longer gets a Lua error when the window draws or signs up.
-- Adding a place to your listing keeps your voice chat choice and every place already listed; if the game does not tell your listing clearly, nothing is changed.
-- After a wheel turn or a redraw under a still mouse, the line under it shows its own tip and highlight, no longer the previous one's (needs Wanderer 1.4.165).
-- A druid who plays bear is offered the Tank role, no longer Damage.
+### New
+- Filters: a place for your role, near your level, the role a player alone looks for, classes. What is hidden is always counted.
+- The group ads of the chat for the place you look at, from the last 15 minutes (an option, on; needs Wanderer Chat).
+- Candidates: those who whisper you while your listing is up, gathered at the top with Reply and Invite.
+- "Where?": one click asks the game which zone someone is in (needs Wanderer Chat).
+
+Fixed (controller)
+- The card at the end of a run is reached from the touchpad. A group's whole words are read on its button, full groups too.
+- The button of the game's group window no longer closes it when it is already open.
+
+### New
+- Its windows are resized by their corner (double click: the first size back), each character keeping its own. Their content follows: lists gain rows, columns take the room or give it, texts wrap.
+- Needs Wanderer 1.4.186: an older one is said.
