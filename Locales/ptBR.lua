@@ -232,4 +232,5 @@ ns.LOCALES.ptBR = {
 	WHERE_SILENT = "Sem resposta, tente de novo",
 	IN_GUILD = "Guilda: %d",
 	IN_GUILD_DESC = "Os membros da sua guilda online nos níveis deste lugar (Wanderer Guild): um clique os mostra.",
+	IN_GUILD_QUESTS = "Guilda: %d, %d com uma missão",
 }

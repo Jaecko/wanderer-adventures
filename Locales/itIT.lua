@@ -232,4 +232,5 @@ ns.LOCALES.itIT = {
 	WHERE_SILENT = "Nessuna risposta, riprova",
 	IN_GUILD = "Gilda: %d",
 	IN_GUILD_DESC = "I membri della tua gilda online ai livelli di questo luogo (Wanderer Guild): un clic li mostra.",
+	IN_GUILD_QUESTS = "Gilda: %d, %d con una missione",
 }

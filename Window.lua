@@ -1250,9 +1250,13 @@ local function DrawFoot()
 	local guild = rawget(_G, "WandererGuild")
 	local count = activity and activity.low and activity.low > 0 and type(guild) == "table" and guild.CountBetween
 		and guild.CountBetween(activity.low, activity.high > 0 and activity.high or activity.low) or nil
+	-- (and how many of them share a quest to do there)
+	local quests = activity and type(guild) == "table" and guild.QuestCountByName and guild.QuestCountByName(activity.name) or 0
 	guildButton.place = activity
-	guildButton:SetShown(count ~= nil and count > 0 and window.searchShown ~= false)
-	if count and count > 0 then guildButton:SetLabel(L.IN_GUILD:format(count)) end
+	guildButton:SetShown(((count or 0) > 0 or quests > 0) and window.searchShown ~= false)
+	if (count or 0) > 0 or quests > 0 then
+		guildButton:SetLabel(quests > 0 and L.IN_GUILD_QUESTS:format(count or 0, quests) or L.IN_GUILD:format(count))
+	end
 end
 
 -- The height of a foot of this many lines.

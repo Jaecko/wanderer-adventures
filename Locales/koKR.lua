@@ -232,4 +232,5 @@ ns.LOCALES.koKR = {
 	WHERE_SILENT = "응답 없음, 다시 시도하세요",
 	IN_GUILD = "길드: %d",
 	IN_GUILD_DESC = "이 장소의 레벨에 맞는 접속 중인 길드원 (Wanderer Guild): 클릭하면 보여 줍니다.",
+	IN_GUILD_QUESTS = "길드: %d명, 퀘스트 보유 %d명",
 }
