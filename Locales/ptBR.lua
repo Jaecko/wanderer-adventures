@@ -230,4 +230,6 @@ ns.LOCALES.ptBR = {
 	REPLY = "Responder",
 	DISMISS_TIP = "Deixar este candidato de lado",
 	WHERE_SILENT = "Sem resposta, tente de novo",
+	IN_GUILD = "Guilda: %d",
+	IN_GUILD_DESC = "Os membros da sua guilda online nos níveis deste lugar (Wanderer Guild): um clique os mostra.",
 }

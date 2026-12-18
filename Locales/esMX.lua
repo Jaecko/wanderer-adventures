@@ -230,4 +230,6 @@ ns.LOCALES.esES = {
 	REPLY = "Responder",
 	DISMISS_TIP = "Descartar a este candidato",
 	WHERE_SILENT = "Sin respuesta, inténtalo de nuevo",
+	IN_GUILD = "Hermandad: %d",
+	IN_GUILD_DESC = "Los miembros de tu hermandad conectados en los niveles de este lugar (Wanderer Guild): un clic los muestra.",
 }

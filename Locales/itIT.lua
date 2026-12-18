@@ -230,4 +230,6 @@ ns.LOCALES.itIT = {
 	REPLY = "Rispondi",
 	DISMISS_TIP = "Metti da parte questo candidato",
 	WHERE_SILENT = "Nessuna risposta, riprova",
+	IN_GUILD = "Gilda: %d",
+	IN_GUILD_DESC = "I membri della tua gilda online ai livelli di questo luogo (Wanderer Guild): un clic li mostra.",
 }

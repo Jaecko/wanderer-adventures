@@ -40,6 +40,7 @@ local ROLE_FALLBACK = { TANK = "Interface\\Icons\\Ability_Defend", HEALER = "Int
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 
 local window, tabs, roleButtons, banner, tiles, arrows, list, bar, ageText, refreshButton, languageButton, mineText, signUp, languageCard, empty
+local guildButton -- (with Wanderer Guild: the members online at the chosen place's levels)
 local filterButton, showAllButton, filterCard, gameWindow, footRule
 local searchParts, searchStates = {}, {} -- what the group search pages show and the carnet page hides (always there / drawn by their page)
 local tileW, tileH, listW, listH, bannerH = 100, TILE_LEAST, 100, 256, 124
@@ -1245,6 +1246,13 @@ local function DrawFoot()
 	else signUp:SetLabel(activity and not mine and L.SIGN_UP:format(activity.name) or L.SIGN_UP_ANY) end
 	signUp:SetEnabled(action ~= nil)
 	languageButton:SetLabel(LanguageLabel())
+	-- With Wanderer Guild: how many of your guild online are at this place's levels; a click shows them there.
+	local guild = rawget(_G, "WandererGuild")
+	local count = activity and activity.low and activity.low > 0 and type(guild) == "table" and guild.CountBetween
+		and guild.CountBetween(activity.low, activity.high > 0 and activity.high or activity.low) or nil
+	guildButton.place = activity
+	guildButton:SetShown(count ~= nil and count > 0 and window.searchShown ~= false)
+	if count and count > 0 then guildButton:SetLabel(L.IN_GUILD:format(count)) end
 end
 
 -- The height of a foot of this many lines.
@@ -1256,7 +1264,7 @@ local function FootHeight(lines) return lines * FOOT_H + (lines - 1) * 6 end
 local function LayoutFoot(inner)
 	local mine = (mineText:GetText() or "") ~= ""
 	local mineW = mine and U.Measure(mineText, "GetStringWidth", 0) or 0
-	local left = languageButton:GetWidth() + 8 + refreshButton:GetWidth() + 10
+	local left = languageButton:GetWidth() + 8 + refreshButton:GetWidth() + 10 + (guildButton:IsShown() and guildButton:GetWidth() + 8 or 0)
 	local right = signUp:GetWidth() + 8 + gameWindow:GetWidth()
 	local ageW = mine and AGE_W or math.max(AGE_LEAST, math.min(U.Measure(ageText, "GetStringWidth", 0), 330))
 	local lines = 3
@@ -1267,8 +1275,10 @@ local function LayoutFoot(inner)
 	languageButton:SetPoint("TOPLEFT", footRule, "BOTTOMLEFT", 0, Line(1))
 	refreshButton:ClearAllPoints()
 	refreshButton:SetPoint("LEFT", languageButton, "RIGHT", 8, 0)
+	guildButton:ClearAllPoints()
+	guildButton:SetPoint("LEFT", refreshButton, "RIGHT", 8, 0)
 	ageText:ClearAllPoints()
-	ageText:SetPoint("LEFT", refreshButton, "RIGHT", 10, 0)
+	ageText:SetPoint("LEFT", guildButton:IsShown() and guildButton or refreshButton, "RIGHT", 10, 0)
 	gameWindow:ClearAllPoints()
 	gameWindow:SetPoint("TOPRIGHT", footRule, "BOTTOMRIGHT", 0, Line(lines))
 	mineText:ClearAllPoints()
@@ -1288,7 +1298,9 @@ end
 -- The carnet page lays its own area over the search's: those pieces put away, and back with the other pages.
 local function ShowSearch(shown)
 	for _, part in ipairs(searchParts) do part:SetShown(shown) end
+	window.searchShown = shown
 	if not shown then
+		guildButton:Hide()
 		for _, part in ipairs(searchStates) do part:Hide() end
 		for _, tile in ipairs(tiles) do tile:Hide() end
 	end
@@ -1526,6 +1538,11 @@ local function Build(owner)
 	footRule:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
 	languageButton = Skin.SmallButton(window, LanguageLabel(), function(self) ToggleLanguages(self) end, L.LANG_DESC, FOOT_H)
 	refreshButton = Skin.SmallButton(window, L.REFRESH, Refresh, L.REFRESH_DESC, FOOT_H)
+	guildButton = Skin.SmallButton(window, "", function(self)
+		local guild, place = rawget(_G, "WandererGuild"), self.place
+		if type(guild) == "table" and guild.ShowLevels and place then guild.ShowLevels(place.low, place.high > 0 and place.high or place.low) end
+	end, L.IN_GUILD_DESC, FOOT_H)
+	guildButton:Hide()
 	ageText = Skin.Text(window, "GameTooltipText", "soft")
 	ageText:SetJustifyH("LEFT")
 	if ageText.SetWordWrap then ageText:SetWordWrap(false) end
