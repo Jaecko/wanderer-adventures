@@ -890,11 +890,7 @@ function ns.BookTick()
 end
 
 -- The book said in the chat (only on request).
-local function Clock(secs)
-	secs = math.floor(secs + 0.5)
-	if secs >= 3600 then return ("%d:%02d:%02d"):format(math.floor(secs / 3600), math.floor(secs / 60) % 60, secs % 60) end
-	return ("%d:%02d"):format(math.floor(secs / 60), secs % 60)
-end
+local function Clock(secs) return U.Clock(math.floor(secs + 0.5)) end
 ns.Clock = Clock
 
 function ns.BookPrint()

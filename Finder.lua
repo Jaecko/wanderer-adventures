@@ -29,11 +29,10 @@ function ns.DB()
 	return WandererAdventuresDB
 end
 
-function ns.Settings() return W and W.Settings and W.Settings("adventures") or nil end
-function ns.On()
-	local settings = ns.Settings()
-	return settings ~= nil and settings.enabled and true or false
-end
+-- (the family's common start: settings, the switch, "turned off" said as every addon says it)
+local kit = W and W.ExtensionKit and W.ExtensionKit("adventures", ns.L) or {}
+ns.Settings, ns.On = kit.Settings or function() return nil end, kit.On or function() return false end
+ns.SayOff = kit.SayOff or function() end
 
 function ns.Level() return tonumber(Clean(Safe(UnitLevel, "player"))) or 1 end
 
@@ -731,12 +730,6 @@ local function Excerpt(text)
 	return text
 end
 
-local function ClassOf(guid)
-	if type(guid) ~= "string" then return nil end
-	local _, class = Safe(GetPlayerInfoByGUID, guid)
-	class = Clean(class)
-	return type(class) == "string" and class or nil
-end
 
 -- Wanderer Chat's feed -----------------------------------------------------------------------------------------------
 
@@ -775,7 +768,7 @@ local function OnAd(line)
 	local key = ns.Key(line.sender or line.who)
 	if not (read and key) then return end
 	-- (one a player: the latest)
-	ads[key] = { key = key, name = line.who or line.sender, class = ClassOf(line.guid), text = Excerpt(line.text), at = GetTime(),
+	ads[key] = { key = key, name = line.who or line.sender, class = U.ClassOfGuid(line.guid), text = Excerpt(line.text), at = GetTime(),
 		dungeons = read.dungeons }
 	PruneAds()
 	if ns.Changed then ns.Changed() end
@@ -868,10 +861,6 @@ function ns.SaidRole(text, class)
 	return class and ONLY_ROLE[class] or nil
 end
 
-local function InGroup(name)
-	return Clean(Safe(UnitInParty, name)) == true or Clean(Safe(UnitInRaid, name)) == true
-end
-
 -- Whether a group is listed by you (alone, or leading it), and its listing.
 function ns.Recruiting()
 	local mine = ns.MyListing()
@@ -902,7 +891,7 @@ function ns.CandidatesCheck()
 		wipe(dismissed)
 	else
 		for key, candidate in pairs(candidates) do
-			if InGroup(candidate.name) then
+			if U.InGroup(candidate.name) then
 				candidates[key] = nil
 				changed = true
 			end
@@ -920,12 +909,12 @@ function ns.OnWhisper(text, sender, guid)
 	if not candidates[key] then
 		-- (only while the listing is up and the group has room, from outside the group: a list of the sort is never started otherwise)
 		local recruiting, mine = ns.Recruiting()
-		if not recruiting or Complete(mine) or InGroup(sender) then return end
+		if not recruiting or Complete(mine) or U.InGroup(sender) then return end
 		local count = 0
 		for _ in pairs(candidates) do count = count + 1 end
 		if count >= CANDIDATE_MOST then return end
 	end
-	local class = ClassOf(guid) or (candidates[key] and candidates[key].class)
+	local class = U.ClassOfGuid(guid) or (candidates[key] and candidates[key].class)
 	local old = candidates[key]
 	candidates[key] = { key = key, name = old and old.name or sender, class = class, text = Excerpt(text), at = GetTime(),
 		role = ns.SaidRole(text, class) or (old and old.role) }

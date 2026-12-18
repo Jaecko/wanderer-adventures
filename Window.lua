@@ -103,13 +103,8 @@ local function Frame2(owner, role)
 	return lines
 end
 
--- A name in its class's color.
-local function ClassName(name, class)
-	name = name and (name:gsub("%-.*$", "")) or L.UNKNOWN_NAME
-	local r, g, b = U.ClassColor(class)
-	if r then return U.Colorize(name, r, g, b) end
-	return name
-end
+-- A name in its class's color (the kit's), or the word for a name the game does not give.
+local function ClassName(name, class) return name and U.ClassName(name, class) or L.UNKNOWN_NAME end
 
 -- A class's name in its color (a member whose name the game does not give).
 local function ClassWord(class)
@@ -1642,7 +1637,7 @@ local function Create()
 		Build = Build, Layout = Layout, Refresh = function() Draw() end })
 end
 
-local function SayOff() W.Print(L.EXT_TURNED_OFF:format(L.ADDON)) end
+local function SayOff() ns.SayOff() end
 
 function ns.Toggle()
 	if not ns.On() then return SayOff() end
@@ -1677,7 +1672,7 @@ function WandererAdventures_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 31: Skin.Window, the one maker of every window, Skin.Card, ChangeEverywhere, the pad marks)
-	if (W.API or 1) < 32 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 34 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "adventures",
 		addon = ADDON,
