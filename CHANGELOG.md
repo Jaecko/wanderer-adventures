@@ -1,15 +1,8 @@
-# Wanderer Adventures 1.0.9
+# Wanderer Adventures 1.0.14
 
-### New
-- Filters: a place for your role, near your level, the role a player alone looks for, classes. What is hidden is always counted.
-- The group ads of the chat for the place you look at, from the last 15 minutes (an option, on; needs Wanderer Chat).
-- Candidates: those who whisper you while your listing is up, gathered at the top with Reply and Invite.
-- "Where?": one click asks the game which zone someone is in (needs Wanderer Chat).
+### Changed
+- Built on Wanderer's shared pieces (one engine for the whole family). Needs Wanderer 1.4.206.
+- Ready for Wanderer Guild (soon on CurseForge): "Guild: N" says who in your guild is at the levels of the dungeon you look at.
 
 Fixed (controller)
-- The card at the end of a run is reached from the touchpad. A group's whole words are read on its button, full groups too.
-- The button of the game's group window no longer closes it when it is already open.
-
-### New
-- Its windows are resized by their corner (double click: the first size back), each character keeping its own. Their content follows: lists gain rows, columns take the room or give it, texts wrap.
-- Needs Wanderer 1.4.186: an older one is said.
+- The button to the game's group window is pressed by its name, as the game asks.
