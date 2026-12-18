@@ -33,6 +33,9 @@ local DARK = { 0.05, 0.04, 0.03 }
 local CROWN, CROWN_FILE, ORNATE = "groupfinder-icon-leader", "Interface\\GroupFrame\\UI-Group-LeaderIcon", "perks-divider"
 -- (the first two: Wanderer's shared words; the carnet is the run book's page, Carnet.lua: no group search runs there)
 local PAGES = { { "dungeons", "DUNGEONS" }, { "raids", "RAIDS" }, { "quests", "TAB_QUESTS" }, { "carnet", "TAB_BOOK" } }
+-- The pages with an area of their own (the run book), in the place of the search's pieces.
+local function Areas() return { carnet = ns.Carnet } end
+local function OwnArea(key) return Areas()[key] end
 local ICON = { TANK = "groupfinder-icon-role-large-tank", HEALER = "groupfinder-icon-role-large-heal", DAMAGER = "groupfinder-icon-role-large-dps" }
 local MICRO = { TANK = "groupfinder-icon-role-micro-tank", HEALER = "groupfinder-icon-role-micro-heal", DAMAGER = "groupfinder-icon-role-micro-dps" }
 -- (a game without the group finder's signs: the old icons of the same roles)
@@ -1185,7 +1188,7 @@ end
 
 -- How old the results are, or why Refresh waits.
 local function DrawAge()
-	if not window or page == "carnet" then return end
+	if not window or OwnArea(page) then return end
 	local can, why, wait = ns.CanSearch(Category())
 	refreshButton:SetEnabled(can and true or false)
 	empty.search:SetEnabled(can and true or false)
@@ -1320,11 +1323,11 @@ end
 local function Draw()
 	if not (window and window:IsShown()) then return end
 	tabs:Select(page)
-	local book = page == "carnet" and ns.Carnet ~= nil
-	ShowSearch(not book)
-	if ns.Carnet then ns.Carnet.SetShown(book) end
-	if book then
-		return ns.Carnet.Draw()
+	local own = OwnArea(page)
+	ShowSearch(not own)
+	for key, module in pairs(Areas()) do module.SetShown(key == page) end
+	if own then
+		return own.Draw()
 	end
 	if filter.hint then filter.hint:SetText(page == "quests" and L.FILTER_HINT_QUESTS or L.FILTER_HINT) end
 	filter.clear:SetShown((filter:GetText() or "") ~= "")
@@ -1426,7 +1429,7 @@ local function ToggleFilters(button)
 end
 
 local function Refresh()
-	if page == "carnet" then return end
+	if OwnArea(page) then return end
 	if not ns.Search(Category()) then return DrawAge() end
 	ns.failed, ns.refused = false, false
 	DrawAge()
@@ -1595,7 +1598,7 @@ local function Layout(self, w, h)
 	listW = inner - 14
 	perLine = math.max(1, math.min(2, math.floor((listW + CARD_GAP) / (CARD_LEAST + CARD_GAP))))
 	inLayout = true
-	if self:IsShown() and page ~= "carnet" then
+	if self:IsShown() and not OwnArea(page) then
 		DrawAge()
 		DrawFoot()
 	end
@@ -1652,7 +1655,7 @@ function ns.Open(pageKey)
 	if not ns.On() then return SayOff() end
 	ns.AdsAttach()
 	if not window then Create() end
-	if pageKey and (ns.CATEGORIES[pageKey] or (pageKey == "carnet" and ns.Carnet)) then page = pageKey end
+	if pageKey and (ns.CATEGORIES[pageKey] or OwnArea(pageKey)) then page = pageKey end
 	window:Open()
 end
 ns.Window = function() return window end -- (tests)
