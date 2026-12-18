@@ -231,6 +231,6 @@ ns.LOCALES.zhCN = {
 	DISMISS_TIP = "搁置此候选人",
 	WHERE_SILENT = "没有回应，请重试",
 	IN_GUILD = "公会：%d",
-	IN_GUILD_DESC = "你的公会中符合此地等级的在线成员（Wanderer Guild）：点击显示。",
+	IN_GUILD_DESC = "你的公会中符合此地等级的在线成员（Wanderer Guilds）：点击显示。",
 	IN_GUILD_QUESTS = "公会:%d,其中 %d 人有任务",
 }

@@ -43,7 +43,7 @@ local ROLE_FALLBACK = { TANK = "Interface\\Icons\\Ability_Defend", HEALER = "Int
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 
 local window, tabs, roleButtons, banner, tiles, arrows, list, bar, ageText, refreshButton, languageButton, mineText, signUp, languageCard, empty
-local guildButton -- (with Wanderer Guild: the members online at the chosen place's levels)
+local guildButton -- (with Wanderer Guilds: the members online at the chosen place's levels)
 local filterButton, showAllButton, filterCard, gameWindow, footRule
 local searchParts, searchStates = {}, {} -- what the group search pages show and the carnet page hides (always there / drawn by their page)
 local tileW, tileH, listW, listH, bannerH = 100, TILE_LEAST, 100, 256, 124
@@ -1244,8 +1244,8 @@ local function DrawFoot()
 	else signUp:SetLabel(activity and not mine and L.SIGN_UP:format(activity.name) or L.SIGN_UP_ANY) end
 	signUp:SetEnabled(action ~= nil)
 	languageButton:SetLabel(LanguageLabel())
-	-- With Wanderer Guild: how many of your guild online are at this place's levels; a click shows them there.
-	local guild = rawget(_G, "WandererGuild")
+	-- With Wanderer Guilds: how many of your guild online are at this place's levels; a click shows them there.
+	local guild = rawget(_G, "WandererGuilds")
 	local count = activity and activity.low and activity.low > 0 and type(guild) == "table" and guild.CountBetween
 		and guild.CountBetween(activity.low, activity.high > 0 and activity.high or activity.low) or nil
 	-- (and how many of them share a quest to do there)
@@ -1538,7 +1538,7 @@ local function Build(owner)
 	languageButton = Skin.SmallButton(window, LanguageLabel(), function(self) ToggleLanguages(self) end, L.LANG_DESC, FOOT_H)
 	refreshButton = Skin.SmallButton(window, L.REFRESH, Refresh, L.REFRESH_DESC, FOOT_H)
 	guildButton = Skin.SmallButton(window, "", function(self)
-		local guild, place = rawget(_G, "WandererGuild"), self.place
+		local guild, place = rawget(_G, "WandererGuilds"), self.place
 		if type(guild) == "table" and guild.ShowLevels and place then guild.ShowLevels(place.low, place.high > 0 and place.high or place.low) end
 	end, L.IN_GUILD_DESC, FOOT_H)
 	guildButton:Hide()

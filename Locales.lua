@@ -235,7 +235,7 @@ local LOCALES = {
 		DISMISS_TIP = "Set this candidate aside",
 		WHERE_SILENT = "No answer, try again",
 		IN_GUILD = "Guild: %d",
-		IN_GUILD_DESC = "The members of your guild online at this place's levels (Wanderer Guild): a click shows them.",
+		IN_GUILD_DESC = "The members of your guild online at this place's levels (Wanderer Guilds): a click shows them.",
 		IN_GUILD_QUESTS = "Guild: %d, %d with a quest",
 	},
 }

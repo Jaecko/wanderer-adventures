@@ -231,6 +231,6 @@ ns.LOCALES.deDE = {
 	DISMISS_TIP = "Diesen Bewerber beiseitelegen",
 	WHERE_SILENT = "Keine Antwort, versuch es erneut",
 	IN_GUILD = "Gilde: %d",
-	IN_GUILD_DESC = "Die Mitglieder deiner Gilde, die online sind, in den Stufen dieses Ortes (Wanderer Guild): ein Klick zeigt sie.",
+	IN_GUILD_DESC = "Die Mitglieder deiner Gilde, die online sind, in den Stufen dieses Ortes (Wanderer Guilds): ein Klick zeigt sie.",
 	IN_GUILD_QUESTS = "Gilde: %d, %d mit einer Quest",
 }

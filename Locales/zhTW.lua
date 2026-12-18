@@ -231,6 +231,6 @@ ns.LOCALES.zhTW = {
 	DISMISS_TIP = "擱置此候選人",
 	WHERE_SILENT = "沒有回應，請重試",
 	IN_GUILD = "公會：%d",
-	IN_GUILD_DESC = "你的公會中符合此地等級的在線成員（Wanderer Guild）：點擊顯示。",
+	IN_GUILD_DESC = "你的公會中符合此地等級的在線成員（Wanderer Guilds）：點擊顯示。",
 	IN_GUILD_QUESTS = "公會:%d,其中 %d 人有任務",
 }

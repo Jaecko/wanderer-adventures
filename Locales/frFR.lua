@@ -231,6 +231,6 @@ ns.LOCALES.frFR = {
 	DISMISS_TIP = "Écarter ce candidat",
 	WHERE_SILENT = "Pas de réponse, réessayez",
 	IN_GUILD = "Guilde : %d",
-	IN_GUILD_DESC = "Les membres de votre guilde en ligne aux niveaux de ce lieu (Wanderer Guild) : un clic les montre.",
+	IN_GUILD_DESC = "Les membres de votre guilde en ligne aux niveaux de ce lieu (Wanderer Guilds) : un clic les montre.",
 	IN_GUILD_QUESTS = "Guilde : %d, %d avec une quête",
 }
