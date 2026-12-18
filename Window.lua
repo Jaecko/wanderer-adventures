@@ -1547,7 +1547,7 @@ local function Build(owner)
 	ageText:SetJustifyH("LEFT")
 	if ageText.SetWordWrap then ageText:SetWordWrap(false) end
 	gameWindow = Skin.SmallButton(window, L.GAME_WINDOW, ns.OpenGameSaid, L.GAME_WINDOW_DESC, FOOT_H)
-	ns.GameOpener(gameWindow, "WandererAdventuresGameWindow")
+	ns.GameOpener(gameWindow, "WandererAdventuresGameWindow", window)
 	signUp = Skin.SmallButton(window, L.SIGN_UP_ANY, SignUpClick, SignUpTip, FOOT_H)
 	signUp:SetPoint("RIGHT", gameWindow, "LEFT", -8, 0)
 	mineText = Skin.Text(window, "GameTooltipTextSmall", "soft")
@@ -1568,14 +1568,11 @@ local function Build(owner)
 	end)
 	window:HookScript("OnHide", function()
 		drawnSig = nil
-		ns.PutAwayOverlays()
 		if languageCard then languageCard:Hide() end
 		if filterCard then filterCard:Hide() end
 		filter:SetText("")
 		filter:ClearFocus()
 	end)
-	-- (moved: the secure buttons are laid again at the next hover; put away while it moves)
-	window:HookScript("OnDragStart", function() ns.PutAwayOverlays() end)
 end
 
 -- Every piece where it goes for this size: the banner taller and the pictures more numerous as the width grows, the cards
@@ -1676,7 +1673,7 @@ function WandererAdventures_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 31: Skin.Window, the one maker of every window, Skin.Card, ChangeEverywhere, the pad marks)
-	if (W.API or 1) < 31 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 32 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "adventures",
 		addon = ADDON,

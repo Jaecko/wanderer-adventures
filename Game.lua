@@ -3,10 +3,9 @@ local L = ns.L
 
 -- The game's group window, never replaced and never opened by our code. Whatever our code would call to open it
 -- (ShowUIPanel, its toggles) would run the game's opening under our taint, and its own posting could then be
--- refused. So a click on our buttons that open it is taken by a secure button of ours laid over them while the
--- mouse is there: it clicks the game's own group finder button (the micro menu's), the game answering in its own
--- clean run. A controller presses the game's own key for it (padBinding). In a fight secure buttons cannot be
--- shown: the button then only says so.
+-- refused. So a click on our buttons that open it is taken by a secure button of the kit laid over them: it clicks the
+-- game's own group finder button (the micro menu's), the game answering in its own clean run. In a fight secure
+-- buttons cannot be shown: the button then only says so.
 --
 -- Also here: a small button in the game's window, opening Wanderer Adventures (the game's window stays as it is).
 
@@ -22,77 +21,14 @@ local function Target()
 	return rawget(_G, "LFDMicroButton")
 end
 
--- Whether the game acts on the press of a key (else on its release): its setting.
-local function UseKeyDown()
-	local value = Safe(GetCVar, "ActionButtonUseKeyDown")
-	return value == true or value == 1 or value == "1"
-end
-
-local overlays = {} -- secure button -> our button under it
-
--- Laid exactly over our button (in the screen's own measures: never anchored to our window, which would make it
--- unmovable in a fight), out of a fight only.
-local function Place(overlay, under)
-	if InCombatLockdown() or not under:IsVisible() or (under.IsEnabled and not under:IsEnabled()) then return end
-	local target = Target()
-	overlay:SetAttribute("type", target and "click" or nil)
-	overlay:SetAttribute("clickbutton", target)
-	if not target then
-		overlay:Hide()
-		return
-	end
-	local left, bottom, width, height = under:GetLeft(), under:GetBottom(), under:GetWidth(), under:GetHeight()
-	if not (left and bottom and width and height) then return end
-	local scale = under:GetEffectiveScale() / UIParent:GetEffectiveScale()
-	overlay:ClearAllPoints()
-	overlay:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * scale, bottom * scale)
-	overlay:SetSize(width * scale, height * scale)
-	overlay:SetFrameStrata(under:GetFrameStrata())
-	overlay:SetFrameLevel(math.min(9000, under:GetFrameLevel() + 20))
-	overlay:Show()
-end
-
--- Every overlay put away (a fight begins, the window closes): out of a fight only.
-function ns.PutAwayOverlays()
-	if InCombatLockdown() then return end
-	for overlay in pairs(overlays) do overlay:Hide() end
-end
-
--- Our button opening the game's group window. Its own click (no overlay: a fight, the window already open, a
--- game without that button) only says what to do.
-function ns.GameOpener(under, name)
-	-- (the window already open: the game's key would close it; our own press then says where it is)
-	under.padBinding = function()
-		local frame = rawget(_G, "LFGParentFrame")
-		return not (frame and frame:IsShown()) and "TOGGLEGROUPFINDER" or nil
-	end
-	-- (a secure button made in a fight could not be hidden: made after it)
-	if InCombatLockdown() then
-		U.AfterFight(name, function() ns.GameOpener(under, name) end)
-		return nil
-	end
-	local ok, overlay = pcall(CreateFrame, "Button", name, UIParent, "SecureActionButtonTemplate")
-	if not ok or not overlay then return nil end
-	overlay:RegisterForClicks("AnyUp", "AnyDown")
-	overlay:Hide()
-	overlay.padIgnored = true
-	overlays[overlay] = under
-	overlay:SetScript("OnEnter", function()
-		local run = under:GetScript("OnEnter")
-		if run then run(under) end
+-- Our button opening the game's group window: the kit's secure button over it (Skin.SecureOver, on our window's
+-- carrier: hidden in a fight, reached and pressed by the controller). Its own click (a fight, the window already open,
+-- a game without that button) only says what to do.
+function ns.GameOpener(under, name, window)
+	return Skin.SecureOver(window, under, name, function()
+		local target = Target()
+		return target and { "click", target } or nil
 	end)
-	overlay:SetScript("OnLeave", function(self)
-		local run = under:GetScript("OnLeave")
-		if run then run(under) end
-		if not InCombatLockdown() then self:Hide() end
-	end)
-	-- (registered for both halves of a press: our sound for the one the game acts on)
-	overlay:SetScript("PostClick", function(_, _, down)
-		if down ~= nil and (down and true or false) ~= UseKeyDown() then return end
-		Skin.Play("click")
-	end)
-	under:HookScript("OnEnter", function() Place(overlay, under) end)
-	return overlay
 end
 
 -- What our button says when its click is its own.
