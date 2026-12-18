@@ -628,7 +628,7 @@ events:SetScript("OnEvent", function(_, event, ...)
 		if addon == ADDON and GetTime() - calledAt <= REFUSAL_WINDOW then Refused() end
 		return
 	end
-	if event == "PLAYER_REGEN_DISABLED" and ns.InFight then ns.InFight() end
+	-- (a fight begins: the kit's secure buttons hide by themselves, nothing to do here)
 	if (event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" or event == "GROUP_ROSTER_UPDATE") and ns.CandidatesCheck then ns.CandidatesCheck() end
 	if ns.Changed then ns.Changed() end
 end)

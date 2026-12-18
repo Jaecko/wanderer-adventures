@@ -1320,7 +1320,6 @@ local function Draw()
 	ShowSearch(not book)
 	if ns.Carnet then ns.Carnet.SetShown(book) end
 	if book then
-		ns.PutAwayOverlays()
 		return ns.Carnet.Draw()
 	end
 	if filter.hint then filter.hint:SetText(page == "quests" and L.FILTER_HINT_QUESTS or L.FILTER_HINT) end
@@ -1347,8 +1346,6 @@ function ns.Changed()
 		Draw()
 	end)
 end
-
-function ns.InFight() ns.PutAwayOverlays() end
 
 -- The languages' card: the three ways, then each language when it is your selection.
 local function FillLanguages()
