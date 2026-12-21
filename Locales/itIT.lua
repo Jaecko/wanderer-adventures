@@ -233,4 +233,5 @@ ns.LOCALES.itIT = {
 	IN_GUILD = "Gilda: %d",
 	IN_GUILD_DESC = "I membri della tua gilda online ai livelli di questo luogo (Wanderer Guilds): un clic li mostra.",
 	IN_GUILD_QUESTS = "Gilda: %d, %d con una missione",
+	SEARCHING_WAIT = "Ricerca in corso",
 }

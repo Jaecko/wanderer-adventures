@@ -233,4 +233,5 @@ ns.LOCALES.ruRU = {
 	IN_GUILD = "Гильдия: %d",
 	IN_GUILD_DESC = "Участники вашей гильдии в сети с уровнями этого места (Wanderer Guilds): щелчок покажет их.",
 	IN_GUILD_QUESTS = "Гильдия: %d, из них %d с заданием",
+	SEARCHING_WAIT = "Поиск",
 }

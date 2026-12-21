@@ -233,4 +233,5 @@ ns.LOCALES.ptBR = {
 	IN_GUILD = "Guilda: %d",
 	IN_GUILD_DESC = "Os membros da sua guilda online nos níveis deste lugar (Wanderer Guilds): um clique os mostra.",
 	IN_GUILD_QUESTS = "Guilda: %d, %d com uma missão",
+	SEARCHING_WAIT = "Procurando",
 }

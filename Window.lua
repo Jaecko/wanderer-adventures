@@ -1182,6 +1182,7 @@ local function LanguageLabel()
 end
 
 -- How old the results are, or why Refresh waits.
+local waitingOn = false -- the search's dots are running on the two status texts
 local function DrawAge()
 	if not window or OwnArea(page) then return end
 	local can, why, wait = ns.CanSearch(Category())
@@ -1191,15 +1192,24 @@ local function DrawAge()
 	local age = ns.Age(snapshot, chosen[page])
 	local words
 	if ns.refused then words = Skin.Colorize(L.REFUSED_SHORT, "bad")
-	elseif why == "SEARCHING" then words = L.SEARCHING
+	elseif why == "SEARCHING" then words = L.SEARCHING_WAIT
 	elseif ns.hidden then words = Skin.Colorize(L.HIDDEN_HERE, "warn")
 	elseif why == "AFTER_FIGHT" or why == "HIDDEN_HERE" or why == "CANT_SEARCH" or why == "NO_PLACES" then words = Skin.Colorize(L[why], "warn")
 	elseif ns.failed then words = Skin.Colorize(L.FAILED, "warn")
 	elseif age then words = L.RESULTS_AGE:format(age)
 	else words = L.NOT_SEARCHED end
 	if why == "WAIT" then words = words .. "  " .. Skin.Colorize(L.WAIT:format(wait), "muted") end
-	ageText:SetText(words)
-	empty.status:SetText(words)
+	-- (the search on its way: the words with their dots coming and going, till the game answers or refuses)
+	local searching = not ns.refused and why == "SEARCHING"
+	for _, text in ipairs({ ageText, empty.status }) do
+		if searching then
+			if not waitingOn then Skin.Waiting(text, words) end
+		else
+			Skin.Waiting(text)
+			text:SetText(words)
+		end
+	end
+	waitingOn = searching
 end
 
 -- What "Sign up" does now: "post" (a new listing), "add" (the chosen place joins yours), "remove" (yours taken

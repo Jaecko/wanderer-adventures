@@ -233,4 +233,5 @@ ns.LOCALES.frFR = {
 	IN_GUILD = "Guilde : %d",
 	IN_GUILD_DESC = "Les membres de votre guilde en ligne aux niveaux de ce lieu (Wanderer Guilds) : un clic les montre.",
 	IN_GUILD_QUESTS = "Guilde : %d, %d avec une quête",
+	SEARCHING_WAIT = "Recherche",
 }

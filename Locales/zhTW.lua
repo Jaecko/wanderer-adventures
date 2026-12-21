@@ -233,4 +233,5 @@ ns.LOCALES.zhTW = {
 	IN_GUILD = "公會：%d",
 	IN_GUILD_DESC = "你的公會中符合此地等級的在線成員（Wanderer Guilds）：點擊顯示。",
 	IN_GUILD_QUESTS = "公會:%d,其中 %d 人有任務",
+	SEARCHING_WAIT = "正在搜尋",
 }

@@ -233,4 +233,5 @@ ns.LOCALES.esES = {
 	IN_GUILD = "Hermandad: %d",
 	IN_GUILD_DESC = "Los miembros de tu hermandad conectados en los niveles de este lugar (Wanderer Guilds): un clic los muestra.",
 	IN_GUILD_QUESTS = "Hermandad: %d, %d con una misión",
+	SEARCHING_WAIT = "Buscando",
 }
