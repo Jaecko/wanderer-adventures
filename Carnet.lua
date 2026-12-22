@@ -1,7 +1,8 @@
 local _, ns = ...
 local L = ns.L
 
--- The carnet (2026-12-12): the run book's page in the Adventures window. On top, what it is, how it counts (sure: the
+-- The carnet (2026-12-12): the run book's page in the Adventures window, in two views: the play sessions (SessionsPage.lua),
+-- which open by themselves, and the places, here. On top, the two views, what it is, how it counts (sure: the
 -- merchants' prices; probable: the auction's, an item already sold at the price it really fetched), how many dungeons
 -- this hour and the tour's button. Then three great tiles (your best place, all your runs, all they brought in), left out of
 -- a window too low for them. Then the places, the best per hour first (a line chosen fills the bottom): your
@@ -16,7 +17,7 @@ local Money = U and U.Coins
 local HEAD_H = 44
 local MAIN_ROWS, MAIN_ROW_LEAST, MAIN_MOST = 5, 38, 12 -- (the places' rows at first, a row's height, the most it grows to)
 local RUN_ROWS, RUN_ROW, RUN_MOST = 6, 24, 20
-local GAP = 12
+local GAP, VIEWS_H = 12, 26
 local LEAST_ROWS = 3 -- (the places' rows a low window keeps)
 local MAIN_FIRST, PANEL_LEAST, CARNET_WORDS = 530, 290, 330 -- (the height left under the heading at first; a panel's least height; the room the heading's words need beside the controls)
 local KINDS = { "skin", "herb", "ore", "fish" }
@@ -27,6 +28,7 @@ local Carnet = {}
 ns.Carnet = Carnet
 
 local tiles = {} -- (the three great ones)
+local views, view -- (the two views; the one looked at: "sessions" or "places")
 local carnet, main, runsTable, runsPanel, partsPanel, empty, choices, tourButton, hourPanel
 local selected -- the place chosen ("kind|place")
 local list = {} -- the places, as drawn
@@ -64,6 +66,7 @@ local function When(run)
 	if days == 1 then return L.YESTERDAY end
 	return U.ShortDate(at)
 end
+ns.When = When
 
 local function PlaceName(row)
 	if row.kind == "tour" then return L.TOUR_NAME:format(tostring(row.place)) end
@@ -182,13 +185,12 @@ function Carnet.Build(window, anchor, width, height)
 	carnet:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -10)
 	carnet:Hide()
 	-- The heading: what it is, on the left; the way of counting, the hour and the tour, on the right.
-	carnet.title = Skin.Text(carnet, "GameTooltipHeaderText", "text")
-	carnet.title:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, 0)
-	carnet.title:SetText(L.CARNET_TITLE)
+	views = Skin.Tabs(carnet, { { "sessions", L.VIEW_SESSIONS }, { "places", L.VIEW_PLACES } }, function(key) Carnet.View(key) end)
+	views:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, 0)
 	carnet.sub = Skin.Text(carnet, "GameTooltipText", "muted")
-	carnet.sub:SetPoint("TOPLEFT", carnet.title, "BOTTOMLEFT", 0, -4)
+	carnet.sub:SetPoint("TOPLEFT", views, "BOTTOMLEFT", 0, -4)
 	carnet.sub:SetJustifyH("LEFT")
-	carnet.sub:SetText(L.CARNET_SUB)
+	ns.SessionsPage.Build(carnet)
 	tourButton = Skin.SmallButton(carnet, L.TOUR_START, function() ns.BookTour() end, L.TOUR_DESC, 26)
 	hourPanel = Skin.Panel(carnet)
 	hourPanel:SetHeight(26)
@@ -293,9 +295,10 @@ end
 -- The heading's pieces: one line when the words and the three controls have the room, else the controls under the words.
 -- Returns the height it takes.
 local function LayoutHead(width)
-	local controls = choices:GetWidth() + 10 + hourPanel:GetWidth() + 10 + tourButton:GetWidth()
+	local places = view == "places"
+	local controls = (places and choices:GetWidth() + 10 or 0) + hourPanel:GetWidth() + 10 + tourButton:GetWidth()
 	local room = width - controls - 16
-	local wide = room >= CARNET_WORDS
+	local wide = room >= math.max(CARNET_WORDS, views:GetWidth())
 	carnet.sub:SetWidth(wide and room or width)
 	tourButton:ClearAllPoints()
 	hourPanel:ClearAllPoints()
@@ -304,12 +307,12 @@ local function LayoutHead(width)
 		tourButton:SetPoint("TOPRIGHT", carnet, "TOPRIGHT", 0, 0)
 		hourPanel:SetPoint("RIGHT", tourButton, "LEFT", -10, 0)
 		choices:SetPoint("RIGHT", hourPanel, "LEFT", -10, 0)
-		local words = (carnet.title:GetHeight() or 18) + 4 + (carnet.sub:GetHeight() or 14)
+		local words = VIEWS_H + 4 + (carnet.sub:GetHeight() or 14)
 		return math.max(HEAD_H, math.floor(words + 10))
 	end
-	local words = math.floor((carnet.title:GetHeight() or 18) + 4 + (carnet.sub:GetHeight() or 14) + 8)
+	local words = math.floor(VIEWS_H + 4 + (carnet.sub:GetHeight() or 14) + 8)
 	choices:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -words)
-	hourPanel:SetPoint("LEFT", choices, "RIGHT", 10, 0)
+	if places then hourPanel:SetPoint("LEFT", choices, "RIGHT", 10, 0) else hourPanel:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -words) end
 	tourButton:SetPoint("LEFT", hourPanel, "RIGHT", 10, 0)
 	return words + 26 + 10
 end
@@ -323,6 +326,8 @@ function Carnet.Layout(width, height)
 	carnet:SetSize(width, height)
 	headH = LayoutHead(width)
 	empty:SetWidth(math.max(120, math.min(width - 80, 620)))
+	ns.SessionsPage.Place(headH)
+	ns.SessionsPage.Layout(width, height - headH)
 	-- (the tiles only when the places and the panels keep their room)
 	local tileW = math.floor((width - 2 * GAP) / 3)
 	local tileH = Skin.StatRow(tiles, tileW)
@@ -330,7 +335,7 @@ function Carnet.Layout(width, height)
 	for index, tile in ipairs(tiles) do
 		tile:ClearAllPoints()
 		tile:SetPoint("TOPLEFT", carnet, "TOPLEFT", (index - 1) * (tileW + GAP), -headH)
-		tile:SetShown(laid.tiles and shownRow ~= nil)
+		tile:SetShown(laid.tiles and shownRow ~= nil and view == "places")
 	end
 	if laid.tiles then headH = headH + tileH + GAP end
 	-- (the extra height shared: most to the places' rows, the rest to the panels)
@@ -471,7 +476,7 @@ end
 
 -- The rows, from what Carnet.Draw last gathered (also as the room changes: nothing asked of the book again).
 function Carnet.Paint()
-	if not (carnet and shownRow) then return end
+	if not (carnet and shownRow and view == "places") then return end
 	DrawTiles(shownMode)
 	DrawMain(shownMode, shownRow)
 	DrawRuns(shownMode, shownRow)
@@ -487,7 +492,24 @@ function Carnet.Draw()
 	if not carnet then return end
 	bands = nil
 	local on = ns.BookOn()
+	-- (the sessions first, as long as they are followed)
+	view = view or (ns.Sessions.On() and "sessions" or "places")
+	views:Select(view)
+	local places = view == "places"
+	carnet.sub:SetText(places and L.CARNET_SUB or L.SESSIONS_SUB)
+	choices:SetShown(places)
 	DrawHeader(on)
+	ns.SessionsPage.SetShown(not places)
+	if not places then
+		shownRow = nil
+		for _, piece in ipairs({ main, runsPanel, partsPanel }) do piece:Hide() end
+		if laid.width then Carnet.Layout(laid.width, laid.height) end
+		local any = on and ns.SessionsPage.Draw()
+		ns.SessionsPage.SetShown(any)
+		empty:SetShown(not any)
+		if not any then empty:SetText(not on and L.BOOK_OFF or ns.Sessions.On() and L.SESSIONS_EMPTY or L.SESSIONS_OFF) end
+		return
+	end
 	list = on and ns.BookSummary(ns.BookMe()) or {}
 	local mode = ns.BookMode()
 	table.sort(list, function(a, b)
@@ -516,6 +538,19 @@ function Carnet.Refresh()
 	if carnet and carnet:IsVisible() then Carnet.Draw() end
 end
 
+-- The view looked at ("sessions", "places").
+function Carnet.View(key)
+	view = key
+	Carnet.Draw()
+end
+
+-- Every second (RunLine.lua): the session going on told again each minute while it is looked at.
+local minute = 0
+function Carnet.Tick()
+	minute = (minute + 1) % 60
+	if minute == 0 and view == "sessions" then Carnet.Refresh() end
+end
+
 function Carnet.SetShown(shown)
 	if carnet then carnet:SetShown(shown) end
 end
@@ -523,7 +558,7 @@ end
 -- A place chosen from outside (the end card's "See the book").
 function Carnet.Choose(kind, place)
 	selected = ns.RunKey(kind, place)
-	Carnet.Draw()
+	Carnet.View("places")
 	-- (its line brought into view)
 	for index, row in ipairs(carnet and list or {}) do
 		if row.key == selected and (index <= main.offset or index > main.offset + main.count) then
@@ -535,6 +570,6 @@ end
 
 -- (tests)
 function Carnet.Frames() return { carnet = carnet, main = main, runs = runsTable, parts = parts, hour = hourPanel, tour = tourButton, empty = empty,
-	choices = choices, tiles = tiles, runsPanel = runsPanel, partsPanel = partsPanel } end
+	choices = choices, views = views, tiles = tiles, runsPanel = runsPanel, partsPanel = partsPanel } end
 function Carnet.Selected() return selected end
 function Carnet.List() return list end

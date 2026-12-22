@@ -1848,7 +1848,7 @@ function ns.Init()
 		slash = "/wadventures",
 		title = L.ADDON,
 		news = L.NEWS_LINES,
-		defaults = { enabled = true, gameButton = true, takeKey = true, book = true, runLine = true, runCard = true, ads = true },
+		defaults = { enabled = true, gameButton = true, takeKey = true, book = true, sessions = true, runLine = true, runCard = true, ads = true },
 		launcher = {
 			label = L.TITLE,
 			open = function() ns.Toggle() end,
@@ -1870,6 +1870,7 @@ function ns.Init()
 			local book = o.Checkbox("adventures", "book", L.BOOK, L.BOOK_DESC, function() ns.BookListen() end)
 			o.Under(book, enabled, on)
 			local bookOn = o.IsOn("adventures", "book")
+			o.Under(o.Checkbox("adventures", "sessions", L.SESSIONS, L.SESSIONS_DESC, function() ns.Sessions.Listen() end), book, bookOn)
 			o.Under(o.Checkbox("adventures", "runLine", L.RUN_LINE, L.RUN_LINE_DESC, function() ns.RunLineRefresh() end), book, bookOn)
 			o.Under(o.Checkbox("adventures", "runCard", L.RUN_CARD, L.RUN_CARD_DESC, function() ns.RunLineRefresh() end), book, bookOn)
 		end,

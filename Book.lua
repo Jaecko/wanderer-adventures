@@ -144,6 +144,7 @@ local function Durability()
 	for _, piece in pairs(Worn()) do cur, max = cur + piece.cur, max + piece.max end
 	return cur, max
 end
+ns.Durability = Durability
 
 -- A piece changed or taken off is no wear: only the same item in the same slot is compared.
 local function CheckWear(run)
@@ -373,6 +374,7 @@ local function ItemKey(link)
 	suffix = tonumber(suffix)
 	return (suffix and suffix ~= 0) and (id .. ":" .. suffix) or id, tonumber(id)
 end
+ns.BookItemKey = ItemKey
 
 local function Info(link)
 	local name, _, quality, _, _, _, _, _, _, _, sell, classID = Safe(C_Item and C_Item.GetItemInfo or GetItemInfo, link)
@@ -411,15 +413,18 @@ local function Value(entry, id, link)
 	pending[id] = pending[id] or {}
 	pending[id][entry] = true
 end
+ns.BookValue = Value
 
 function Resume()
 	resumed = Book()
-	for _, run in ipairs(Book().runs) do
-		for key, entry in pairs(run.items or {}) do
+	local function Again(items)
+		for key, entry in pairs(items or {}) do
 			local id = tonumber(tostring(key):match("^%d+"))
 			if id and entry.link and not entry.vendor then Value(entry, id, entry.link) end
 		end
 	end
+	for _, run in ipairs(Book().runs) do Again(run.items) end
+	for _, session in ipairs(Book().sessions or {}) do Again(session.loot) end
 end
 
 local function AddItem(run, link, count, source)
@@ -460,10 +465,13 @@ end
 
 local Coins, ReadItem = U and U.SaidMoney, U and U.ReadLoot
 
+-- A loot window open, or closed a moment ago.
+function ns.Looting() return lootOpen or GetTime() <= lootUntil end
+
 local function OnLoot(text)
 	local run = Active()
 	text = Clean(text)
-	if not run or merchantOpen or type(text) ~= "string" then return end
+	if merchantOpen or type(text) ~= "string" then return end
 	local list = Patterns()
 	local link, count = ReadItem(text, list.looted)
 	local pushed = false
@@ -480,13 +488,14 @@ local function OnLoot(text)
 	else
 		source = "roll"
 	end
-	AddItem(run, link, count or 1, source)
+	ns.Sessions.Item(link, count or 1, source)
+	if run then AddItem(run, link, count or 1, source) end
 end
 
 local function OnMoney(text)
 	local run = Active()
 	text = Clean(text)
-	if not run or type(text) ~= "string" then return end
+	if type(text) ~= "string" then return end
 	local list, amount = Patterns(), nil
 	for _, pattern in ipairs(list.money) do
 		local part = text:match(pattern.pattern)
@@ -494,6 +503,8 @@ local function OnMoney(text)
 	end
 	if not amount and not (list.others and text:match(list.others)) then amount = Coins(text) end
 	if not amount then return end
+	ns.Sessions.Coins(amount)
+	if not run then return end
 	run.coins = (run.coins or 0) + amount
 	Say("coins +" .. amount)
 	Changed()
@@ -501,8 +512,8 @@ end
 
 local function OnQuest(_, _, money)
 	local run = Active()
-	if not run then return end
 	questUntil = GetTime() + QUEST_WINDOW
+	if not run then return end
 	money = tonumber(Clean(money))
 	if money and money > 0 then
 		run.quest = (run.quest or 0) + money
@@ -674,6 +685,7 @@ function ns.BookListen()
 			if run and not run.outAt then Leave(run, Now()) end
 		end
 	end
+	ns.Sessions.Listen()
 	if ns.RunLineListen then ns.RunLineListen(on) end
 end
 
@@ -707,6 +719,7 @@ local function RealPrice(key)
 	local price = tonumber(Clean(Safe(auction.Sold, tonumber(key) or key)))
 	return price and price > 0 and math.floor(price + 0.5) or nil
 end
+ns.BookRealPrice = RealPrice
 
 -- What a run is worth, in copper: sure (the merchant's prices) and probable (the auction's where it is likely, an
 -- item already sold there at the price it really fetched), the repair taken off; gross is before the repair; gather

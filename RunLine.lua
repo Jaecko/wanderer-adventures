@@ -263,6 +263,7 @@ end
 -- Every second: a run left for 10 minutes is closed, the line drawn, a card held back by a fight shown.
 local function Tick()
 	ns.BookTick()
+	ns.Carnet.Tick()
 	Update()
 	Offer()
 end
