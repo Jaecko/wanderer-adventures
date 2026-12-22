@@ -138,7 +138,8 @@ function Loot.Bosses(map)
 			kills = tonumber(record.kills) or 0, items = {} }
 		local at = {}
 		for place = 1, #(row[4] or {}), 2 do
-			local item = { id = row[4][place], chance = row[4][place + 1] }
+			local chance = row[4][place + 1]
+			local item = { id = row[4][place], chance = chance > 0 and chance or nil }
 			boss.items[#boss.items + 1], at[item.id] = item, item
 		end
 		for id, count in pairs(type(record.items) == "table" and record.items or {}) do
