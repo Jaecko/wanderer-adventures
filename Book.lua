@@ -25,7 +25,7 @@ local GATHER = { herb = true, ore = true, skin = true, fish = true }
 -- (the spells of the game, seen on you, and how long a loot window after them is theirs)
 local SPELLS, VALID = {}, { herb = 3, ore = 3, skin = 3, fish = 30 }
 for kind, ids in pairs({ herb = { 2366, 2368, 3570, 11993 }, ore = { 2575, 2576, 3564, 10248 },
-	skin = { 8613, 8617, 8618, 10768 }, fish = { 7620, 7731, 7732, 18248 } }) do
+	skin = { 8613, 8617, 8618, 10768 }, fish = U and U.FISHING_SPELLS }) do
 	for _, id in ipairs(ids) do SPELLS[id] = kind end
 end
 local SOURCE_OF = { herb = "GameObject", ore = "GameObject", fish = "GameObject", skin = "Creature" }
@@ -62,6 +62,10 @@ local function Book()
 end
 
 local function Now() return GetServerTime and GetServerTime() or time() end
+ns.Now = Now
+
+-- A place of the book, as one word: its kind and its name.
+function ns.RunKey(kind, place) return tostring(kind) .. "|" .. tostring(place) end
 
 local function Me()
 	local guid, name = Clean(Safe(UnitGUID, "player")), Clean(Safe(UnitName, "player"))
@@ -74,7 +78,7 @@ function ns.BookOn()
 end
 
 local function Say(text)
-	if Book().debug and W and W.Print then W.Print(L.DEBUG_LINE:format(text)) end
+	if Book().debug then W.Print(L.DEBUG_LINE:format(text)) end
 end
 
 -- Something counted changed (the run line draws it) / a run ended (the end card is made): said to RunLine.lua.
@@ -234,7 +238,7 @@ local function CloseRun(run, stopAt)
 	run.repair = ns.RunRepair(run)
 	run.inAt, run.outAt, run.lastOut, run.seg, run.dur, run.left = nil, nil, nil, nil, nil, nil
 	opened[run.kind] = false
-	if Book().debug and W and W.Print then
+	if Book().debug then
 		local counted = (run.coins or 0) + (run.quest or 0)
 		Say(("run end %s: counted %s, received %s"):format(tostring(run.place), U.Coins(counted), U.Coins(moneyDelta)))
 	end
@@ -369,10 +373,10 @@ local function ItemKey(link)
 end
 
 local function Info(link)
-	local name, _, quality, _, _, _, _, _, _, _, sell, classID, _, bind = Safe(C_Item and C_Item.GetItemInfo or GetItemInfo, link)
+	local name, _, quality, _, _, _, _, _, _, _, sell, classID = Safe(C_Item and C_Item.GetItemInfo or GetItemInfo, link)
 	if not Clean(name) then return nil end
 	return { quality = tonumber(Clean(quality)) or 1, sell = tonumber(Clean(sell)) or 0,
-		class = tonumber(Clean(classID)), bind = tonumber(Clean(bind)) }
+		class = tonumber(Clean(classID)), bind = U.ItemBind(link) }
 end
 
 -- Its value now, by unit: what a merchant pays (vendor), and the probable value: the auction price (Wanderer Auction,
@@ -520,7 +524,7 @@ local function KindByItems(prefix)
 	for slot = 1, tonumber(Clean(Safe(GetNumLootItems))) or 0 do
 		local link = Clean(Safe(GetLootSlotLink, slot))
 		if type(link) == "string" then
-			local _, _, _, _, _, class, sub = Safe(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant, link)
+			local _, _, _, _, _, class, sub = U.ItemInstant(link)
 			class, sub = tonumber(Clean(class)), tonumber(Clean(sub))
 			if class == 7 and prefix == "GameObject" then
 				if sub == 9 then return "herb" elseif sub == 7 then return "ore" end
@@ -677,6 +681,7 @@ end
 function ns.BookTourOpen() return ns.BookOn() and Open("tour") ~= nil end
 
 function ns.BookTour()
+	if not ns.On() then return ns.SayOff() end
 	if not ns.BookOn() then return W.Print(L.BOOK_OFF) end
 	local tour = Open("tour")
 	if tour then
@@ -776,7 +781,7 @@ function ns.BookSummary(charGUID, skip)
 	local groups, order = {}, {}
 	for _, run in ipairs(Book().runs) do
 		if run.char == charGUID and run ~= skip and not run.removed and ns.RunSecs(run) > 0 then
-			local key = tostring(run.kind) .. "|" .. tostring(run.place)
+			local key = ns.RunKey(run.kind, run.place)
 			if not groups[key] then
 				groups[key] = { key = key, place = run.place, kind = run.kind, values = {}, runs = {} }
 				order[#order + 1] = groups[key]
@@ -828,7 +833,7 @@ end
 function ns.BookRuns(charGUID, key)
 	local list = {}
 	for _, run in ipairs(Book().runs) do
-		if run.char == charGUID and not run.removed and ns.RunSecs(run) > 0 and (tostring(run.kind) .. "|" .. tostring(run.place)) == key then
+		if run.char == charGUID and not run.removed and ns.RunSecs(run) > 0 and ns.RunKey(run.kind, run.place) == key then
 			list[#list + 1] = run
 		end
 	end
@@ -838,10 +843,10 @@ end
 
 -- A run taken out of the means (kept in the book, marked): the player's own word. The one counting now is closed; a
 -- dungeon's stays "live" (Open) so that staying inside makes no second run and no second entry.
-function ns.BookRemove(run, removed)
+function ns.BookRemove(run)
 	if type(run) ~= "table" then return end
-	run.removed = removed ~= false or nil
-	if run.removed and not run.stop then
+	run.removed = true
+	if not run.stop then
 		Account(run, Now())
 		run.inAt, run.stop = nil, Now()
 		if run.kind == "dungeon" then run.live = true else opened[run.kind] = false end
@@ -870,10 +875,11 @@ local function Clock(secs) return U.Clock(math.floor(secs + 0.5)) end
 ns.Clock = Clock
 
 function ns.BookPrint()
+	if not ns.On() then return ns.SayOff() end
 	if not ns.BookOn() then return W.Print(L.BOOK_OFF) end
 	local list = ns.BookSummary((Me()))
 	if #list == 0 then return W.Print(L.BOOK_EMPTY) end
-	local Money = function(copper) return U.Coins(math.floor(copper + 0.5)) end
+	local Money = U.Coins
 	for _, row in ipairs(list) do
 		W.Print(L.BOOK_LINE:format(tostring(row.place), row.runs, Clock(row.avg), Money(row.perRun.sure), Money(row.perRun.probable),
 			Money(row.perHour.sure), Money(row.perHour.probable)))
@@ -892,12 +898,13 @@ end
 
 -- The slash words of the book; false for anything else (the window opens).
 function ns.BookSlash(message)
-	local word, rest = tostring(message or ""):lower():match("^%s*(%S+)%s*(%S*)")
+	-- (folded: the capitals of an accented word are not lowered by the game)
+	local word, rest = U.Fold(message):match("^%s*(%S+)%s*(%S*)")
 	if word == "carnet" or word == "book" then
 		-- (the carnet's page; "carnet texte": the old summary in the chat)
 		if rest == "texte" or rest == "text" then ns.BookPrint() elseif ns.Open then ns.Open("carnet") else ns.BookPrint() end
 	elseif word == "debug" then ns.BookDebug()
-	elseif word == "tournee" or word == "tournée" or word == "tour" then ns.BookTour()
+	elseif word == "tournee" or word == "tour" then ns.BookTour()
 	else return false end
 	return true
 end

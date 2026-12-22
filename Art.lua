@@ -9,6 +9,7 @@ local _, ns = ...
 local W = Wanderer
 local U = W and W.Util
 local Safe, Clean = U and U.Safe, U and U.Clean
+local Skin = W and W.Skin
 
 local OLD, WIDE = 4 / 3, 16 / 9 -- (the old screens; the newer, wider ones)
 
@@ -24,24 +25,13 @@ local SCREENS = {
 	[2832] = { 6730949, OLD }, [2856] = { 6422642, OLD }, [2875] = { 6514589, OLD },
 	[2959] = { 7963775, WIDE }, [2998] = { 7963777, WIDE }, [2999] = { 7963782, WIDE }, [3065] = { 7963781, WIDE },
 }
-ns.SCREENS = SCREENS -- (tests)
 
 -- The game's own pictures of its categories (its window's), when it does not say them itself.
 local CATEGORY_ART = { [2] = "groupfinder-button-dungeons", [114] = "groupfinder-button-raids-warlords", [116] = "groupfinder-button-questing" }
 
-local atlases = {}
-function ns.HasAtlas(name)
-	if atlases[name] == nil then
-		local lib = rawget(_G, "C_Texture")
-		local info = lib and lib.GetAtlasInfo and Safe(lib.GetAtlasInfo, name)
-		atlases[name] = info ~= nil and info ~= false and not U.IsSecret(info)
-	end
-	return atlases[name]
-end
-
 -- An atlas on a texture when the game has it (true then).
 function ns.SetAtlas(texture, name)
-	if not (name and ns.HasAtlas(name)) then return false end
+	if not U.HasAtlas(name) then return false end
 	texture:SetTexCoord(0, 1, 0, 1)
 	texture:SetAtlas(name)
 	return true
@@ -49,19 +39,10 @@ end
 
 -- A class's round sign on a texture (true then): the game's class crest, else its old class circles, else the class
 -- icon of its group window. Nothing else is drawn in its place.
-local CIRCLES = "Interface\\TargetingFrame\\UI-Classes-Circles"
 function ns.ClassArt(texture, class)
 	if type(class) ~= "string" then return false end
 	texture:SetDesaturated(false)
-	if ns.SetAtlas(texture, "classicon-" .. class:lower()) then return true end
-	local all = rawget(_G, "CLASS_ICON_TCOORDS")
-	local coords = type(all) == "table" and all[class]
-	if type(coords) == "table" and coords[4] then
-		texture:SetTexture(CIRCLES)
-		texture:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
-		return true
-	end
-	return ns.SetAtlas(texture, "groupfinder-icon-class-" .. class:lower())
+	return Skin.ClassIcon(texture, class) or ns.SetAtlas(texture, "groupfinder-icon-class-" .. class:lower())
 end
 
 -- A tiled ground of the game's (stone) on a texture, when the game loads it (true then); hidden otherwise.
@@ -114,8 +95,8 @@ function ns.PlaceArt(texture, activity, aspect)
 	local category = activity and activity.category
 	local fromGame = rawget(_G, "LFGLISTING_CATEGORY_TEXTURES")
 	local atlas = type(fromGame) == "table" and category and Clean(fromGame[category]) or nil
-	if type(atlas) ~= "string" or not ns.HasAtlas(atlas) then atlas = CATEGORY_ART[category] end
-	if atlas and ns.HasAtlas(atlas) then
+	if type(atlas) ~= "string" or not U.HasAtlas(atlas) then atlas = CATEGORY_ART[category] end
+	if U.HasAtlas(atlas) then
 		-- (the category's picture is a wide band: its middle cut to the frame, never stretched)
 		local info = Safe(C_Texture.GetAtlasInfo, atlas)
 		if type(info) ~= "table" or U.IsSecret(info) then info = {} end

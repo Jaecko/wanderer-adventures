@@ -21,7 +21,6 @@ local INVITE_TIME = 60 -- seconds an invitation stands: then it can be sent agai
 local REFUSAL_WINDOW = 2 -- seconds after one of our calls: a refusal heard then is ours
 
 local function Has(name) return C_LFGList ~= nil and type(C_LFGList[name]) == "function" end
-ns.Has = Has
 
 -- This character's own choices (role, languages, the folded list): the saved table is per character.
 function ns.DB()
@@ -111,7 +110,7 @@ function ns.GuessRole()
 	end
 	local _, class = Safe(UnitClass, "player")
 	class = Clean(class)
-	local choice = W and W.PlayChoice and Safe(W.PlayChoice)
+	local choice = Safe(W.PlayChoice)
 	if type(choice) == "string" then
 		local branch, scale = choice:match("^(%d+):?(%a*)$")
 		if class == "DRUID" and scale and scale:upper() == "BEAR" then return "TANK" end
@@ -135,21 +134,9 @@ end
 -- The same choice as Wanderer's button in the game's window, shared with it: the game's (nothing said to the
 -- search), every language the game offers, or your selection (for this character). Nothing is translated.
 
-function ns.AvailableLanguages()
-	local list = Has("GetAvailableLanguageSearchFilter") and Safe(C_LFGList.GetAvailableLanguageSearchFilter)
-	local codes = {}
-	if type(list) ~= "table" or U.IsSecret(list) then return codes end
-	for _, code in ipairs(list) do
-		code = Clean(code)
-		if type(code) == "string" then codes[#codes + 1] = code end
-	end
-	return codes
-end
-
 -- (one choice with Wanderer's button in the game's window, kept by Wanderer: this window's own, from before,
 -- given to it once when Wanderer's was still the game's)
 local function Shared()
-	if not (W and W.LanguageChoice and W.LanguageSet and W.LanguagesChanged) then return nil end
 	local choice, db = W.LanguageChoice(), ns.DB()
 	local own = db.languages
 	if type(own) == "table" then
@@ -163,38 +150,18 @@ local function Shared()
 	return choice
 end
 
-function ns.LanguageChoice()
-	local shared = Shared()
-	if shared then return shared end
-	local db = ns.DB()
-	local choice = type(db.languages) == "table" and db.languages or {}
-	choice.mode = (choice.mode == "all" or choice.mode == "mine") and choice.mode or "game"
-	choice.chosen = type(choice.chosen) == "table" and choice.chosen or {}
-	db.languages = choice
-	return choice
-end
+ns.LanguageChoice = Shared
 
 -- The choice written: Wanderer's button and the game's filter follow it.
 function ns.LanguagesChanged()
-	if Shared() then W.LanguagesChanged() end
+	Shared()
+	W.LanguagesChanged()
 end
 
 -- The set the search asks for ({ frFR = true... }) and how many; nil: the game's own.
 function ns.LanguageSet()
-	if Shared() then return W.LanguageSet() end
-	local choice = ns.LanguageChoice()
-	if choice.mode == "game" then return nil end
-	local set, count = {}, 0
-	for _, code in ipairs(ns.AvailableLanguages()) do
-		if choice.mode == "all" or choice.chosen[code] then set[code], count = true, count + 1 end
-	end
-	if count == 0 then return nil end
-	return set, count
-end
-
-function ns.LanguageName(code)
-	local name = code and rawget(_G, "LFG_LIST_LANGUAGE_" .. code:upper())
-	return type(name) == "string" and name or code
+	Shared()
+	return W.LanguageSet()
 end
 
 -- A listing's language: the only one searched, else the alphabet of its words (Cyrillic, Hangul); nil: not known.
@@ -551,9 +518,13 @@ end
 -- The chat's line opened to them, the words ready: sent only by the player's own Enter.
 function ns.Write(name, words)
 	if type(name) ~= "string" or name == "" then return false end
-	local open = rawget(_G, "ChatFrame_OpenChat") or (ChatFrameUtil and ChatFrameUtil.OpenChat)
-	if not open then return false end
-	return pcall(open, "/w " .. name .. " " .. (words or ""), rawget(_G, "SELECTED_DOCK_FRAME") or DEFAULT_CHAT_FRAME) and true or false
+	if not U.UsingPad() then return U.Whisper(name, words or "") end
+	-- (a controller has no keyboard for the chat's line: the words asked for, then sent by its answer)
+	W.Skin.AskText(L.WRITE_TO:format(name), words or "", function(text)
+		local send = C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+		if send and text and text ~= "" then Safe(send, text, "WHISPER", nil, name) end
+	end, 255)
+	return true
 end
 
 function ns.CanInvite()
@@ -578,7 +549,7 @@ end
 
 -- The game refused something of ours: said once, the window says it too and points to the game's.
 local function Refused()
-	if not ns.refused and W and W.Print then W.Print(L.REFUSED) end
+	if not ns.refused then W.Print(L.REFUSED) end
 	ns.refused = true
 	searching, ours = false, nil
 	if ns.Changed then ns.Changed() end
@@ -587,7 +558,6 @@ end
 -- Events ---------------------------------------------------------------------------------------------------------------
 
 local events = CreateFrame("Frame")
-ns.Events = events
 local LISTENED = { "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FAILED", "LFG_LIST_SEARCH_RESULT_UPDATED",
 	"LFG_LIST_ACTIVE_ENTRY_UPDATE", "LFG_LIST_AVAILABILITY_UPDATE", "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM",
 	"ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LEVEL_UP",
@@ -776,6 +746,7 @@ function ns.AdsAttach()
 	if attached or type(chat) ~= "table" or not (chat.Heard and chat.ReadAd and chat.Active) then return attached end
 	attached = true
 	chat.Heard(function(line)
+		if not ns.On() then return end
 		if line.kind == "channel" then OnAd(line)
 		elseif line.kind == "whisper" then ns.OnWhisper(line.text, line.sender, line.guid) end
 	end)
@@ -795,6 +766,12 @@ local function Same(place, said)
 	return (#said >= 5 and place:find(said, 1, true) ~= nil) or (#place >= 5 and said:find(place, 1, true) ~= nil)
 end
 
+-- The newest first (two of the same moment by their key, always in the same order).
+local function Newest(a, b)
+	if a.at ~= b.at then return a.at > b.at end
+	return a.key < b.key
+end
+
 -- The ads of a place (an activity), the newest first.
 function ns.AdsFor(activity)
 	local list = {}
@@ -808,19 +785,14 @@ function ns.AdsFor(activity)
 			end
 		end
 	end
-	table.sort(list, function(a, b)
-		if a.at ~= b.at then return a.at > b.at end
-		return a.key < b.key
-	end)
+	table.sort(list, Newest)
 	return list
 end
 
 -- "just now", "3 min ago" for a moment of GetTime().
 function ns.Since(at)
 	local seconds = math.max(0, GetTime() - at)
-	if seconds < 60 then return L.AGE_NOW end
-	if seconds < 3600 then return L.AGE_MINUTES:format(math.floor(seconds / 60)) end
-	return L.AGE_HOURS:format(math.floor(seconds / 3600))
+	return seconds < 60 and L.AGE_NOW or U.AgoWords(seconds)
 end
 
 -- Your candidates -------------------------------------------------------------------------------------------------------
@@ -876,10 +848,11 @@ local function Complete(mine)
 	return (tonumber(Clean(Safe(GetNumGroupMembers))) or 0) >= size
 end
 
--- The list given up (listing gone, group complete) or those who joined gone from it; true when something changed.
+-- The list given up (turned off, listing gone, group complete) or those who joined gone from it; true when something changed.
 function ns.CandidatesCheck()
 	if not next(candidates) and not next(dismissed) then return false end
-	local recruiting, mine = ns.Recruiting()
+	local recruiting, mine = false, nil
+	if ns.On() then recruiting, mine = ns.Recruiting() end
 	local changed = false
 	if not recruiting or Complete(mine) then
 		changed = next(candidates) ~= nil
@@ -923,10 +896,7 @@ function ns.Candidates()
 	ns.CandidatesCheck()
 	local list = {}
 	for _, candidate in pairs(candidates) do list[#list + 1] = candidate end
-	table.sort(list, function(a, b)
-		if a.at ~= b.at then return a.at > b.at end
-		return a.key < b.key
-	end)
+	table.sort(list, Newest)
 	return list
 end
 
@@ -952,7 +922,7 @@ local asking -- the key being asked
 
 function ns.CanLocate()
 	local chat = Chat()
-	return type(chat) == "table" and chat.Who ~= nil
+	return type(chat) == "table" and chat.Who ~= nil and chat.Active ~= nil and chat.Active() and true or false
 end
 
 function ns.Located(name)
@@ -989,13 +959,14 @@ end
 function ns.Locating() return asking ~= nil end
 
 -- The answer told in a few words ("Stormwind, level 24"), or why not (nil: nothing asked or kept).
-function ns.WhereWords(name)
+-- short: without the level (said beside it already).
+function ns.WhereWords(name, short)
 	local found, now = ns.Located(name)
 	if now then return L.WHERE_LOOKING end
 	if not found then return nil end
 	if found.miss then return found.silent and L.WHERE_SILENT or L.WHERE_NONE end
 	local words = found.zone and found.zone ~= "" and found.zone or L.UNKNOWN_PLACE
-	if found.level then words = words .. ", " .. L.LEVEL_SHORT:format(tostring(found.level)) end
+	if found.level and not short then words = words .. ", " .. L.LEVEL_SHORT:format(tostring(found.level)) end
 	return words
 end
 

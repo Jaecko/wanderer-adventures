@@ -10,7 +10,7 @@ local L = ns.L
 local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
-local Safe, Clean = U and U.Safe, U and U.Clean
+local Money = U and U.Coins
 
 local HEAD_H = 44
 local MAIN_ROWS, MAIN_ROW_LEAST, MAIN_MOST = 5, 38, 12 -- (the places' rows at first, a row's height, the most it grows to)
@@ -18,9 +18,8 @@ local RUN_ROWS, RUN_ROW, RUN_MOST = 6, 24, 20
 local GAP = 12
 local MAIN_FIRST, PANEL_LEAST, CARNET_WORDS = 530, 290, 330 -- (the height left under the heading at first; a panel's least height; the room the heading's words need beside the controls)
 local KINDS = { "skin", "herb", "ore", "fish" }
--- (the bars of the money's origin: gold for what is picked up, silver for the merchant's, blue for the auction's)
-local BAR = { coins = { 0.88, 0.72, 0.38 }, quest = { 0.88, 0.72, 0.38 }, merchant = { 0.79, 0.8, 0.83 }, plus = { 0.56, 0.7, 0.88 },
-	gather = { 0.56, 0.78, 0.49 }, repair = { 0.85, 0.47, 0.42 } }
+-- (the roles of the bars of the money's origin: gold for what is picked up, silver for the merchant's, blue for the auction's)
+local ROLE = { coins = "gold", quest = "gold", merchant = "soft", plus = "blue", gather = "good", repair = "bad" }
 
 local Carnet = {}
 ns.Carnet = Carnet
@@ -39,8 +38,6 @@ local laid = {} -- (the room last given, and the height the notes took then)
 
 -- Words -------------------------------------------------------------------------------------------------------------
 
-local function Money(copper) return U.Coins(math.floor((tonumber(copper) or 0) + 0.5)) end
-
 local function Duration(secs)
 	local minutes = math.max(1, math.floor((tonumber(secs) or 0) / 60 + 0.5))
 	if minutes < 60 then return L.DUR_MIN:format(minutes) end
@@ -56,21 +53,13 @@ local function DayNumber(at)
 	return 365 * year + math.floor(year / 4) - math.floor(year / 100) + math.floor(year / 400) + math.floor((153 * (month - 3) + 2) / 5) + d.day
 end
 
-local function ShortDate(at)
-	local d = date("*t", at)
-	local short = rawget(_G, "FormatShortDate")
-	local text = short and Clean(Safe(short, d.day, d.month))
-	return type(text) == "string" and text or ("%d/%d"):format(d.day, d.month)
-end
-ns.ShortDate = ShortDate
-
 local function When(run)
-	local now = GetServerTime and GetServerTime() or time()
+	local now = ns.Now()
 	local at = tonumber(run.start) or now
 	local days = DayNumber(now) - DayNumber(at)
 	if days <= 0 then return L.TODAY end
 	if days == 1 then return L.YESTERDAY end
-	return ShortDate(at)
+	return U.ShortDate(at)
 end
 
 local function PlaceName(row)
@@ -79,10 +68,16 @@ local function PlaceName(row)
 end
 ns.PlaceName = PlaceName
 
+-- The hour's entries, in the color of how near the limit is.
+function ns.HourText()
+	local count = ns.EntriesThisHour()
+	return Skin.Colorize(L.HOUR_ENTRIES:format(count), count >= 5 and "bad" or count == 4 and "warn" or "good")
+end
+
 -- The levels of a dungeon, as the game's list gives them ("44 to 54"), else nothing.
 local bands -- map -> its levels, read once for each drawing
 local function Band(row)
-	if row.kind ~= "dungeon" or not row.mapID or not ns.Activities then return nil end
+	if row.kind ~= "dungeon" or not row.mapID then return nil end
 	if not bands then
 		bands = {}
 		for _, activity in ipairs(ns.Activities(ns.CATEGORIES.dungeons)) do
@@ -94,6 +89,8 @@ local function Band(row)
 	return bands[row.mapID]
 end
 
+local function GroupWord(row) return row.size > 1 and L.GROUP_OF:format(row.size) or L.ALONE end
+
 -- Under a place's name: its usual group, its levels (a tour: what it gathers).
 local function Detail(row)
 	local bits = {}
@@ -104,7 +101,7 @@ local function Detail(row)
 		end
 		if kinds[1] then bits[#bits + 1] = table.concat(kinds, " / ") end
 	end
-	bits[#bits + 1] = row.size > 1 and L.GROUP_OF:format(row.size) or L.ALONE
+	bits[#bits + 1] = GroupWord(row)
 	bits[#bits + 1] = Band(row)
 	return table.concat(bits, " · ")
 end
@@ -199,10 +196,7 @@ function Carnet.Build(window, anchor, width, height)
 		Carnet.Draw()
 	end, 26)
 	-- The places.
-	local probe = Skin.Text(carnet, "GameTooltipText", "text")
-	probe:Hide()
-	local _, size = probe:GetFont()
-	mainRow = math.max(MAIN_ROW_LEAST, 2 * math.ceil((tonumber(size) or 12) * 1.15) + 10)
+	mainRow = math.max(MAIN_ROW_LEAST, 2 * Skin.LineHeight(Skin.FontFor("GameTooltipText")) + 8)
 	main = Skin.Table(carnet, {
 		width = width, rows = MAIN_ROWS, most = MAIN_MOST, rowHeight = mainRow, icon = false, nameTitle = L.COL_PLACE, nameLeast = 270,
 		columns = {
@@ -273,10 +267,10 @@ local function FillBars()
 			amounts = math.max(amounts, U.Measure(row.amount, "GetStringWidth", 0))
 		end
 	end
-	-- (the bars as far apart as the height allows: the panel is not left empty under them)
+	-- (the bars as far apart as the height allows: the panel is not left empty under them, the last clear of the total's line)
 	local count = 0
 	for index = 1, #parts do if drawn[index] then count = count + 1 end end
-	local pitch = math.max(20, math.min(26 + math.max(0, math.floor((barsRoom - 150) / math.max(count, 4))), 60, math.floor(barsRoom / 5)))
+	local pitch = math.max(20, math.min(26 + math.max(0, math.floor((barsRoom - 150) / math.max(count, 4))), 60, math.floor((barsRoom - 10) / math.max(1, count - 1))))
 	for index, row in ipairs(parts) do row:SetPoint("TOPLEFT", partsPanel, "TOPLEFT", 14, -(44 + (index - 1) * pitch)) end
 	local labelW = math.min(math.floor(rowRoom * 0.5), math.max(132, math.min(200, math.floor(rowRoom * 0.37)), math.ceil(widest) + 4))
 	local amountW = math.min(math.floor(rowRoom * 0.4), math.max(90, math.min(150, math.floor(rowRoom * 0.32)), math.ceil(amounts) + 4))
@@ -337,7 +331,8 @@ function Carnet.Layout(width, height)
 	runsPanel:ClearAllPoints()
 	runsPanel:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -top)
 	runsPanel.note:SetWidth(leftW - 28)
-	local reserve = math.max(60, (runsPanel.note:GetStringHeight() or 0) + 16)
+	local runNote = runsPanel.note:GetStringHeight() or 0
+	local reserve = runNote > 0 and runNote + 24 or 14
 	runsTable:Resize(leftW - 28, panelH - 36 - reserve)
 	partsPanel:SetSize(width - leftW - GAP, panelH)
 	partsPanel:ClearAllPoints()
@@ -349,6 +344,7 @@ function Carnet.Layout(width, height)
 	partsPanel.rule:SetPoint("BOTTOMLEFT", partsPanel, "BOTTOMLEFT", 14, ruleOff)
 	barsRoom = panelH - ruleOff - 44 - 20
 	FillBars()
+	laid.runNote, laid.partNote, laid.busy = math.floor(runNote), math.floor(noteH), false
 end
 
 local function DrawHeader(on)
@@ -356,8 +352,7 @@ local function DrawHeader(on)
 	choices:Select(mode)
 	tourButton:SetLabel(ns.BookTourOpen() and L.TOUR_STOP or L.TOUR_START)
 	tourButton:SetEnabled(on)
-	local count = ns.EntriesThisHour()
-	hourPanel.text:SetText(Skin.Colorize(L.HOUR_ENTRIES:format(count), count >= 5 and "bad" or count == 4 and "warn" or "good"))
+	hourPanel.text:SetText(ns.HourText())
 	hourPanel:SetWidth(U.Measure(hourPanel.text, "GetStringWidth", 60) + 24)
 end
 
@@ -370,20 +365,24 @@ local function DrawMain(mode, current)
 		else
 			local rank = main.offset + index
 			local name = Skin.Colorize(rank .. "  ", rank == 1 and "gold" or "muted") .. PlaceName(row)
-			if row.runs == 1 then name = name .. Skin.Colorize("   " .. L.ONE_RUN, "warn") end
 			local gather = row.parts[mode].gather
 			local hour = Money(row.perHour[mode])
+			-- (under the name: its details, one run alone said first)
+			local once = row.runs == 1 and Skin.Colorize(L.ONE_RUN, "warn") .. " · " or ""
 			frame:Fill({ key = row.key, name = name, color = { Skin.RGB("text") } }, row == current, {
 				runs = tostring(row.runs), avg = Duration(row.avg), run = Money(row.perRun[mode]),
 				hour = rank == 1 and Skin.Colorize(hour, "gold") or hour,
 				gather = gather > 0 and Money(gather) or Skin.Colorize(L.NOTHING, "muted"),
-			}, Detail(row), "grey")
+			}, once .. Detail(row), "grey")
+			-- (the group alone when the details do not fit the column)
+			local room = U.Measure(frame.name, "GetWidth", 0)
+			if room > 0 and frame.chip:GetWidth() > room then frame.chip:Set(once .. GroupWord(row), "grey") end
 		end
 	end
 end
 
 local function DrawRuns(mode, current)
-	runsPanel.title:SetText(L.RUNS_OF:format(PlaceName(current)))
+	runsPanel.title:SetText((current.kind == "tour" and L.RUNS_OF_TOUR or L.RUNS_OF):format(tostring(current.place)))
 	local runs = ns.BookRuns(ns.BookMe(), current.key)
 	local out = {}
 	for _, one in ipairs(current.outs or {}) do out[one.run] = true end
@@ -405,8 +404,8 @@ local function DrawRuns(mode, current)
 	local notes = {}
 	for _, one in ipairs(current.outs or {}) do
 		local key = one.value.topKey
-		local name = key and Clean(Safe(C_Item and C_Item.GetItemInfo or GetItemInfo, tonumber(tostring(key):match("^%d+")) or key))
-		notes[#notes + 1] = L.OUTLIER_NOTE:format(ShortDate(tonumber(one.run.start) or 0),
+		local name = key and U.ItemName(tonumber(tostring(key):match("^%d+")) or key)
+		notes[#notes + 1] = L.OUTLIER_NOTE:format(U.ShortDate(tonumber(one.run.start) or 0),
 			type(name) == "string" and name or L.ITEM_UNKNOWN, Money(one.value.top), Money(current.all.perHour[mode]))
 	end
 	runsPanel.note:SetText(table.concat(notes, "\n"))
@@ -414,10 +413,13 @@ end
 
 local function DrawParts(mode, current)
 	local means = current.parts[mode]
+	-- (no Wanderer Auction, or turned off: no price of the auction to count, but in the runs of when it was there)
+	local auction = WandererAuction
+	local priced = type(auction) == "table" and auction.IsOn ~= nil and auction.IsOn() or false
 	local shown = {
 		{ "coins", L.PART_COINS, means.coins }, { "quest", L.PART_QUEST, means.quest }, { "merchant", L.PART_MERCHANT, means.merchant },
 	}
-	if mode == "probable" then shown[#shown + 1] = { "plus", L.PART_PLUS, means.plus } end
+	if mode == "probable" and (priced or means.plus > 0) then shown[#shown + 1] = { "plus", L.PART_PLUS, means.plus } end
 	local gatherName = GatherName(current.kinds)
 	if gatherName or means.gather > 0 then shown[#shown + 1] = { "gather", gatherName or L.PART_GATHER_ALL, means.gather } end
 	if means.repair > 0 then shown[#shown + 1] = { "repair", L.PART_REPAIR, means.repair } end
@@ -431,18 +433,13 @@ local function DrawParts(mode, current)
 			local bad = part[1] == "repair"
 			row.label:SetText(bad and Skin.Colorize(part[2], "bad") or part[2])
 			row.amount:SetText(bad and Skin.Colorize("-" .. Money(part[3]), "bad") or Money(part[3]))
-			local c = BAR[part[1]]
-			-- (gathered and repairs in the family's good and bad for the colour vision that needs them)
-			if W.ColorMode and W.ColorMode() ~= "normal" and (part[1] == "gather" or part[1] == "repair") then
-				c = Skin.COLORS[part[1] == "gather" and "good" or "bad"]
-			end
-			row.fill:SetColorTexture(c[1], c[2], c[3], 1)
+			row.fill:SetColorTexture(Skin.RGB(ROLE[part[1]], 1))
 			row.fill:SetShown(part[3] > 0)
 		end
 	end
 	FillBars()
 	partsPanel.totalValue:SetText(Money(current.perRun[mode]))
-	partsPanel.note:SetText(mode == "probable" and L.NOTE_PROBABLE or L.NOTE_SURE)
+	partsPanel.note:SetText(mode ~= "probable" and L.NOTE_SURE or priced and L.NOTE_PROBABLE or L.NOTE_PROBABLE_ALONE)
 end
 
 -- The rows, from what Carnet.Draw last gathered (also as the room changes: nothing asked of the book again).
@@ -495,8 +492,15 @@ end
 
 -- A place chosen from outside (the end card's "See the book").
 function Carnet.Choose(kind, place)
-	selected = tostring(kind) .. "|" .. tostring(place)
+	selected = ns.RunKey(kind, place)
 	Carnet.Draw()
+	-- (its line brought into view)
+	for index, row in ipairs(carnet and list or {}) do
+		if row.key == selected and (index <= main.offset or index > main.offset + main.count) then
+			main.offset = index - 1
+			return Carnet.Paint()
+		end
+	end
 end
 
 -- (tests)
