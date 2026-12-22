@@ -61,6 +61,8 @@ local function Book()
 	return book
 end
 
+ns.BookStore = Book
+
 local function Now() return GetServerTime and GetServerTime() or time() end
 ns.Now = Now
 
@@ -808,7 +810,7 @@ function ns.BookSummary(charGUID, skip)
 		end
 		if #kept == 0 then kept, left, outs = values, 0, {} end
 		local perRun, perHour, secs = Rates(kept)
-		local allRun, allHour = Rates(values)
+		local allRun, allHour, allSecs = Rates(values)
 		local gross, gather = 0, 0
 		for _, value in ipairs(kept) do gross, gather = gross + value.gross, gather + value.gather end
 		local sizes, size, kinds = {}, 1, {}
@@ -822,7 +824,7 @@ function ns.BookSummary(charGUID, skip)
 		end
 		result[#result + 1] = { key = group.key, place = group.place, kind = group.kind, runs = #values, kept = #kept, outliers = left,
 			outs = outs, secs = secs, avg = secs / #kept, median = Median(probables), gather = gross > 0 and gather / gross or 0,
-			perRun = perRun, perHour = perHour, all = { perRun = allRun, perHour = allHour }, size = size, kinds = kinds,
+			perRun = perRun, perHour = perHour, all = { perRun = allRun, perHour = allHour, secs = allSecs }, size = size, kinds = kinds,
 			mapID = group.runs[1].mapID, parts = PartMeans(kept) }
 	end
 	table.sort(result, function(a, b) return tostring(a.place) < tostring(b.place) end)

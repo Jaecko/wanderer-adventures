@@ -3,7 +3,8 @@ local L = ns.L
 
 -- The carnet (2026-12-12): the run book's page in the Adventures window. On top, what it is, how it counts (sure: the
 -- merchants' prices; probable: the auction's, an item already sold at the price it really fetched), how many dungeons
--- this hour and the tour's button. Then the places, the best per hour first (a line chosen fills the bottom): your
+-- this hour and the tour's button. Then three great tiles (your best place, all your runs, all they brought in), left out of
+-- a window too low for them. Then the places, the best per hour first (a line chosen fills the bottom): your
 -- runs of that place, one removable each, and where its money comes from, on average. The window (Window.lua) lays
 -- it in its own area when its tab is chosen; nothing here asks the game for a group.
 
@@ -16,6 +17,7 @@ local HEAD_H = 44
 local MAIN_ROWS, MAIN_ROW_LEAST, MAIN_MOST = 5, 38, 12 -- (the places' rows at first, a row's height, the most it grows to)
 local RUN_ROWS, RUN_ROW, RUN_MOST = 6, 24, 20
 local GAP = 12
+local LEAST_ROWS = 3 -- (the places' rows a low window keeps)
 local MAIN_FIRST, PANEL_LEAST, CARNET_WORDS = 530, 290, 330 -- (the height left under the heading at first; a panel's least height; the room the heading's words need beside the controls)
 local KINDS = { "skin", "herb", "ore", "fish" }
 -- (the roles of the bars of the money's origin: gold for what is picked up, silver for the merchant's, blue for the auction's)
@@ -24,6 +26,7 @@ local ROLE = { coins = "gold", quest = "gold", merchant = "soft", plus = "blue",
 local Carnet = {}
 ns.Carnet = Carnet
 
+local tiles = {} -- (the three great ones)
 local carnet, main, runsTable, runsPanel, partsPanel, empty, choices, tourButton, hourPanel
 local selected -- the place chosen ("kind|place")
 local list = {} -- the places, as drawn
@@ -195,6 +198,8 @@ function Carnet.Build(window, anchor, width, height)
 		ns.BookMode(key)
 		Carnet.Draw()
 	end, 26)
+	-- The three great tiles.
+	for index = 1, 3 do tiles[index] = Skin.StatBox(carnet) end
 	-- The places.
 	mainRow = math.max(MAIN_ROW_LEAST, 2 * Skin.LineHeight(Skin.FontFor("GameTooltipText")) + 8)
 	main = Skin.Table(carnet, {
@@ -216,7 +221,7 @@ function Carnet.Build(window, anchor, width, height)
 	runsTable = Skin.Table(runsPanel, {
 		width = 100, rows = RUN_ROWS, most = RUN_MOST, rowHeight = RUN_ROW, icon = false, nameTitle = L.COL_WHEN, action = 28, nameLeast = 80,
 		columns = {
-			{ key = "group", title = L.COL_GROUP, width = 84, justify = "LEFT", drop = 2 }, { key = "time", title = L.COL_TIME, width = 64, drop = 1 },
+			{ key = "group", title = L.COL_GROUP, width = 84, justify = "LEFT", drop = 2 }, { key = "time", title = L.COL_TIME, width = 70, drop = 1 },
 			{ key = "gain", title = L.COL_GAIN, width = 120 },
 		},
 		onClick = function() end,
@@ -318,9 +323,19 @@ function Carnet.Layout(width, height)
 	carnet:SetSize(width, height)
 	headH = LayoutHead(width)
 	empty:SetWidth(math.max(120, math.min(width - 80, 620)))
+	-- (the tiles only when the places and the panels keep their room)
+	local tileW = math.floor((width - 2 * GAP) / 3)
+	local tileH = Skin.StatRow(tiles, tileW)
+	laid.tiles = height - headH - tileH - 2 * GAP >= 18 + LEAST_ROWS * mainRow + PANEL_LEAST
+	for index, tile in ipairs(tiles) do
+		tile:ClearAllPoints()
+		tile:SetPoint("TOPLEFT", carnet, "TOPLEFT", (index - 1) * (tileW + GAP), -headH)
+		tile:SetShown(laid.tiles and shownRow ~= nil)
+	end
+	if laid.tiles then headH = headH + tileH + GAP end
 	-- (the extra height shared: most to the places' rows, the rest to the panels)
 	local avail = height - headH - GAP
-	local rows = math.max(3, math.min(MAIN_MOST, MAIN_ROWS + math.floor((avail - MAIN_FIRST) * 0.7 / mainRow + 0.5)))
+	local rows = math.max(LEAST_ROWS, math.min(MAIN_MOST, MAIN_ROWS + math.floor((avail - MAIN_FIRST) * 0.7 / mainRow + 0.5)))
 	main:ClearAllPoints()
 	main:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -headH)
 	main:Resize(width, 18 + rows * mainRow)
@@ -354,6 +369,18 @@ local function DrawHeader(on)
 	tourButton:SetEnabled(on)
 	hourPanel.text:SetText(ns.HourText())
 	hourPanel:SetWidth(U.Measure(hourPanel.text, "GetStringWidth", 60) + 24)
+end
+
+-- The great tiles: the place that pays best by the hour, how many runs in how long, all they brought in.
+local function DrawTiles(mode)
+	local best, runs, secs, money = list[1], 0, 0, 0
+	for _, row in ipairs(list) do
+		runs, secs = runs + row.runs, secs + row.all.secs
+		money = money + row.all.perRun[mode] * row.runs
+	end
+	tiles[1]:Set(L.TILE_BEST, PlaceName(best), L.TILE_PER_HOUR:format(Money(best.perHour[mode])), "gold")
+	tiles[2]:Set(L.TILE_RUNS, tostring(runs), L.TILE_TIME:format(Duration(secs)))
+	tiles[3]:Set(L.TILE_MONEY, Money(money), L.TILE_PER_HOUR:format(Money(secs > 0 and money / secs * 3600 or 0)))
 end
 
 local function DrawMain(mode, current)
@@ -445,6 +472,7 @@ end
 -- The rows, from what Carnet.Draw last gathered (also as the room changes: nothing asked of the book again).
 function Carnet.Paint()
 	if not (carnet and shownRow) then return end
+	DrawTiles(shownMode)
 	DrawMain(shownMode, shownRow)
 	DrawRuns(shownMode, shownRow)
 	DrawParts(shownMode, shownRow)
@@ -460,7 +488,6 @@ function Carnet.Draw()
 	bands = nil
 	local on = ns.BookOn()
 	DrawHeader(on)
-	if LayoutHead(carnet:GetWidth()) ~= headH and laid.width then Carnet.Layout(laid.width, laid.height) end
 	list = on and ns.BookSummary(ns.BookMe()) or {}
 	local mode = ns.BookMode()
 	table.sort(list, function(a, b)
@@ -470,6 +497,9 @@ function Carnet.Draw()
 	local row = Chosen()
 	selected = row and row.key or nil
 	shownRow, shownMode = row, mode
+	-- (the controls' words changed: the heading laid again, the tiles with it)
+	if row then DrawTiles(mode) end
+	if laid.width then Carnet.Layout(laid.width, laid.height) end
 	main:SetShown(row ~= nil)
 	runsPanel:SetShown(row ~= nil)
 	partsPanel:SetShown(row ~= nil)
@@ -505,6 +535,6 @@ end
 
 -- (tests)
 function Carnet.Frames() return { carnet = carnet, main = main, runs = runsTable, parts = parts, hour = hourPanel, tour = tourButton, empty = empty,
-	choices = choices, runsPanel = runsPanel, partsPanel = partsPanel } end
+	choices = choices, tiles = tiles, runsPanel = runsPanel, partsPanel = partsPanel } end
 function Carnet.Selected() return selected end
 function Carnet.List() return list end
