@@ -14,14 +14,10 @@ local Loot = {}
 ns.Loot = Loot
 local CHEST_TIME = 120 -- (seconds after a boss's fall: a chest opened then is its own)
 local UNCOMMON, RARE = 2, 3
-local EVENTS = { "ENCOUNTER_END", "ENCOUNTER_LOOT_RECEIVED", "LOOT_READY", "LOOT_OPENED", "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED",
-	"PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP" }
-local BETTER = { better = true, new = true, useful = true }
+local EVENTS = { "ENCOUNTER_END", "ENCOUNTER_LOOT_RECEIVED", "LOOT_READY", "LOOT_OPENED" }
 
 local fallen -- the last boss defeated: { row, at }
 local counted = {} -- "source:item" -> true (a corpse opened twice, the game and the corpse saying the same item)
-local judged, asked, missing = {}, {}, {} -- item -> its verdict; asked of the game; the game says it does not exist
-local waiting = false -- an item was asked for since the last drawing
 
 -- The record ----------------------------------------------------------------------------------------------------------
 
@@ -95,32 +91,8 @@ end
 
 -- What an item is worth to you --------------------------------------------------------------------------------------------
 
--- Its name, link, quality, icon, and Wanderer's verdict: { better, state, percent }; nil while the game fetches it (asked once),
--- false when the game does not have it.
-function Loot.Judge(item)
-	if missing[item] then return false end
-	if judged[item] then return judged[item] end
-	local name, link, quality = U.ItemInfo(item)
-	local state, percent
-	if link then state, percent = W.UpgradeVerdict(link) end
-	if not (name and link) or state == "unknown" then
-		waiting = true
-		if not asked[item] then
-			asked[item] = true
-			U.LoadItem(item)
-		end
-		if not (name and link) then return nil end
-	end
-	local one = { id = item, name = name, link = link, quality = quality or 1, icon = U.ItemIcon(item), state = state, percent = percent, better = BETTER[state] or false }
-	if state ~= "unknown" then judged[item] = one end
-	return one
-end
-
--- Another gear, another way to compare: every verdict asked again.
-local function Forget()
-	wipe(judged)
-	ns.Changed()
-end
+-- Wanderer's shared judge: nil while the game fetches the item, false when it does not have it.
+function Loot.Judge(item) return W.JudgeItem(item) end
 
 -- The bosses ----------------------------------------------------------------------------------------------------------------
 
@@ -191,22 +163,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
 		if row and item and (U.ItemQuality(item) or 0) >= UNCOMMON then
 			Credit(row, item, fallen and fallen.row == row and fallen.key or "said" .. row[1] .. "." .. math.floor(GetTime() / CHEST_TIME))
 		end
-	elseif event == "LOOT_READY" or event == "LOOT_OPENED" then Looted()
-	elseif event == "PLAYER_EQUIPMENT_CHANGED" or event == "PLAYER_LEVEL_UP" then Forget()
-	else
-		-- (an item come: drawn again when one was waited for)
-		local item, success = ...
-		item = Clean(item)
-		if not (item and asked[item]) then return end
-		if Clean(success) == false then missing[item] = true end
-		if waiting then
-			waiting = false
-			ns.Changed()
-		end
-	end
+	else Looted() end
 end)
 
 function Loot.Listen(on) U.Hear(frame, EVENTS, on and true or false) end
 function Loot.Init()
-	if W.OnComparisonChanged then W.OnComparisonChanged(Forget) end
+	W.OnComparisonChanged(ns.Changed)
+	W.OnItemJudged(ns.Changed)
 end

@@ -202,7 +202,7 @@ local function PlacesTip(entry)
 end
 
 -- The groups of a place with a free place for a role.
-local function Needing(bucket, role)
+function ns.Needing(bucket, role)
 	local count = 0
 	for _, entry in ipairs(bucket and bucket.groups or {}) do
 		if entry.free and (entry.free[role] or 0) > 0 then count = count + 1 end
@@ -482,7 +482,7 @@ local function DrawTiles()
 			local activity = entry.activity
 			local bucket = snapshot and snapshot.byActivity[activity.id]
 			local groups = bucket and #bucket.groups or 0
-			local need = snapshot and Needing(bucket, role) or 0
+			local need = snapshot and ns.Needing(bucket, role) or 0
 			local above = activity.low > ns.Level()
 			ns.PlaceArt(tile.art, activity, tileW * 0.66 / (tileH - 2))
 			tile.art:SetDesaturated(above)
@@ -620,7 +620,7 @@ local function DrawBanner()
 	local bucket = snapshot and snapshot.byActivity[activity.id]
 	banner.count:SetText(ns.Age(snapshot, activity.id) and CountLine(bucket) or L.NOT_SEARCHED)
 	local role = ns.Role()
-	local need = snapshot and Needing(bucket, role) or 0
+	local need = snapshot and ns.Needing(bucket, role) or 0
 	banner.want:SetText(need > 0 and (RoleMarkup(role, 20) .. " " .. U.Plural(need, L.BANNER_WANT_ONE, L.BANNER_WANT)) or "")
 	banner.chip:Set(ns.Where(activity) == "soon" and L.SOON or nil, "grey")
 end
@@ -1808,6 +1808,15 @@ function ns.Open(pageKey)
 	if pageKey and (ns.CATEGORIES[pageKey] or OwnArea(pageKey)) then page = pageKey end
 	window:Open()
 end
+-- A place of a page opened on what it shows ("groups", "bosses", "quests"), a boss chosen (from Wanderer Outfits).
+function ns.OpenPlace(pageKey, id, what, boss)
+	if not ns.On() then return SayOff() end
+	page = pageKey
+	picked[pageKey], view, query = id, what or view, ""
+	if filter then filter:SetText("") end
+	if boss then ns.Place.Pick(ns.Activity(id), boss) end
+	ns.Open(pageKey)
+end
 ns.Window = function() return window end -- (tests)
 ns.Filter = function() return filter end -- (tests)
 ns.Rows = function() return tileEntries, listEntries end -- (tests)
@@ -1828,8 +1837,8 @@ function WandererAdventures_Toggle() if ns.ready then ns.Toggle() end end
 
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
-	-- (built on Wanderer's API 38: Util.Whisper, Util.HasAtlas, Util.ItemBind, Skin.ClassIcon, Languages)
-	if (W.API or 1) < 38 then return W.Print(L.NEEDS_WANDERER) end
+	-- (built on Wanderer's API 39: the shared judge of items and the gear sources)
+	if (W.API or 1) < 39 then return W.Print(L.NEEDS_WANDERER) end
 	-- Everything brought in line with the settings: this one turned on or off, another profile.
 	local function Apply()
 		ns.Listen(ns.On())
@@ -1879,6 +1888,7 @@ function ns.Init()
 	SlashCmdList.WANDERERADVENTURES = function(message) if not ns.BookSlash(message) then ns.Toggle() end end
 	ns.Listen(ns.On())
 	ns.Loot.Init()
+	ns.InitGearOffers()
 	ns.Loot.Listen(ns.On())
 	ns.BookListen()
 	ns.HookSearch()

@@ -8,7 +8,7 @@ local LOCALES = {
 	enUS = {
 		TITLE = "Adventures",
 		ADDON = "Wanderer Adventures",
-		NEEDS_WANDERER = "Adventures needs a newer Wanderer (1.4.241 or later): update it.",
+		NEEDS_WANDERER = "Adventures needs a newer Wanderer (1.4.243 or later): update it.",
 		NEWS_LINES = "A Wanderer window to find a group, dungeons first: the places at your level, how many groups each one has and how many want your role.\nFor each place, its groups (free places per role, language, comment) with a private message ready to send, then the players alone to invite.\nA search only when you click Refresh. The game's own group window stays as it is, and posts your listing.",
 		ENABLE = "Wanderer's group search",
 		ENABLE_DESC = "The groups window and its button in the game's group window. Off, nothing of it runs.",
@@ -322,6 +322,13 @@ local LOCALES = {
 		PAID_POSTAGE = "Postage",
 		REMOVE_SESSION = "Remove this session",
 		REMOVE_SESSION_ASK = "Remove this session from your book (%s, %s)?",
+		NEXT_FROM = "Boss, %s",
+		NEXT_FROM_RAID = "Raid, %s",
+		NEXT_CHANCE = "%s chance",
+		NEXT_BOSS = "See the boss",
+		NEXT_BOSS_DESC = "The boss and all its loot, in Wanderer Adventures.",
+		NEXT_GROUP = "Look for a group",
+		NEXT_GROUP_DESC = "The groups for this place, in Wanderer Adventures.",
 	},
 }
 

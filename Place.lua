@@ -119,6 +119,9 @@ local function BetterWords(judged)
 	return L.BETTER_NEW
 end
 
+-- A boss chosen from elsewhere (its encounter), for when its place is shown.
+function Place.Pick(activity, boss) if activity and activity.map then picked[activity.map] = boss end end
+
 -- Drawing ---------------------------------------------------------------------------------------------------------------------
 
 local function Chosen()
