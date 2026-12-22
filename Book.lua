@@ -856,6 +856,21 @@ function ns.BookRuns(charGUID, key)
 	return list
 end
 
+-- Where this character earns the most, for Wanderer Auction's page of where the money is: { name, perHour, runs, mean (words), last,
+-- open() }, by the way of counting chosen in the book. Nil when Adventures is off.
+_G.WandererAdventures = { GoldPlaces = function()
+	if not (ns.ready and ns.On()) then return nil end
+	local list, me, mode = {}, ns.BookMe(), ns.BookMode()
+	for _, row in ipairs(ns.BookOn() and ns.BookSummary(me) or {}) do
+		list[#list + 1] = { name = ns.PlaceName(row), perHour = row.perHour[mode], runs = row.runs, mean = ns.Clock(row.avg),
+			last = tonumber(ns.BookRuns(me, row.key)[1].start), open = function()
+				ns.Open("carnet")
+				ns.Carnet.Choose(row.kind, row.place)
+			end }
+	end
+	return list
+end }
+
 -- A run taken out of the means (kept in the book, marked): the player's own word. The one counting now is closed; a
 -- dungeon's stays "live" (Open) so that staying inside makes no second run and no second entry.
 function ns.BookRemove(run)
