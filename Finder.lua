@@ -456,11 +456,7 @@ function ns.Snapshot(category) return ns.snapshots[category] end
 function ns.Age(snapshot, id)
 	local bucket = snapshot and id and snapshot.byActivity[id]
 	local at = bucket and bucket.at or snapshot and snapshot.at
-	if not at then return nil end
-	local seconds = math.max(0, GetTime() - at)
-	if seconds < 60 then return L.AGE_NOW end
-	if seconds < 3600 then return L.AGE_MINUTES:format(math.floor(seconds / 60)) end
-	return L.AGE_HOURS:format(math.floor(seconds / 3600))
+	return at and ns.Since(at) or nil
 end
 
 -- Your own listing: its places (names, and ids: activity id -> true), its comment; nil when you have none.

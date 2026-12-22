@@ -445,38 +445,14 @@ end
 
 local function Patterns()
 	if patterns then return patterns end
-	patterns = { looted = {}, pushed = {}, money = {}, reset = U.FormatPattern(_G.INSTANCE_RESET_SUCCESS),
-		others = U.FormatPattern(_G.LOOT_MONEY) }
-	local function Add(list, ...)
-		for index = 1, select("#", ...) do
-			local format = _G[(select(index, ...))]
-			local pattern = U.FormatPattern(format)
-			if pattern then list[#list + 1] = { pattern = pattern, counted = format:find("%%d") ~= nil } end
-		end
-	end
-	Add(patterns.looted, "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_SELF")
-	Add(patterns.pushed, "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF")
-	Add(patterns.money, "LOOT_MONEY_SPLIT", "YOU_LOOT_MONEY")
+	patterns = { looted = U.LootPatterns("LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_SELF"),
+		pushed = U.LootPatterns("LOOT_ITEM_PUSHED_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF"),
+		money = U.LootPatterns("LOOT_MONEY_SPLIT", "YOU_LOOT_MONEY"),
+		reset = U.FormatPattern(_G.INSTANCE_RESET_SUCCESS), others = U.FormatPattern(_G.LOOT_MONEY) }
 	return patterns
 end
 
--- Gold, silver and copper of a text, in copper (nil: no coin named).
-local function Coins(text)
-	local total, found = 0, false
-	for _, coin in ipairs({ { "GOLD_AMOUNT", 10000 }, { "SILVER_AMOUNT", 100 }, { "COPPER_AMOUNT", 1 } }) do
-		local pattern = U.FormatPattern(_G[coin[1]])
-		local count = pattern and tonumber(text:match(pattern:sub(2, -2)))
-		if count then total, found = total + count * coin[2], true end
-	end
-	return found and total > 0 and total or nil
-end
-
-local function ReadItem(text, list)
-	for _, known in ipairs(list) do
-		local link, count = text:match(known.pattern)
-		if link then return link, known.counted and tonumber(count) or 1 end
-	end
-end
+local Coins, ReadItem = U and U.SaidMoney, U and U.ReadLoot
 
 local function OnLoot(text)
 	local run = Active()
