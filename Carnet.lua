@@ -142,12 +142,11 @@ local function PartRow(parent, index)
 end
 
 local function Heading(parent, text)
-	local title = Skin.Text(parent, "GameTooltipHeaderText", "gold")
+	local title = Skin.Caps(parent, text, "kicker")
 	title:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, -12)
 	title:SetPoint("RIGHT", parent, "RIGHT", -14, 0)
 	title:SetJustifyH("LEFT")
 	if title.SetWordWrap then title:SetWordWrap(false) end
-	title:SetText(text or "")
 	return title
 end
 
@@ -173,15 +172,15 @@ function Carnet.Build(window, anchor, width, height)
 	carnet.sub:SetPoint("TOPLEFT", views, "BOTTOMLEFT", 0, -4)
 	carnet.sub:SetJustifyH("LEFT")
 	ns.SessionsPage.Build(carnet)
-	tourButton = Skin.SmallButton(carnet, L.TOUR_START, function() ns.BookTour() end, L.TOUR_DESC, 26)
+	tourButton = Skin.SmallButton(carnet, L.TOUR_START, function() ns.BookTour() end, L.TOUR_DESC)
 	hourPanel = Skin.Panel(carnet)
-	hourPanel:SetHeight(26)
+	hourPanel:SetHeight(Skin.BUTTON.small)
 	hourPanel.text = Skin.Text(hourPanel, "GameTooltipText", "good")
 	hourPanel.text:SetPoint("CENTER")
 	choices = Skin.Choices(carnet, { { "sure", L.BOOK_SURE }, { "probable", L.BOOK_PROBABLE } }, function(key)
 		ns.BookMode(key)
 		Carnet.Draw()
-	end, 26)
+	end, Skin.BUTTON.small)
 	-- The three great tiles.
 	for index = 1, 3 do tiles[index] = Skin.StatBox(carnet) end
 	-- The places.
@@ -215,6 +214,7 @@ function Carnet.Build(window, anchor, width, height)
 	runsTable:EachRow(function(row)
 		if row.action then
 			row.action:SetHeight(RUN_ROW - 6)
+			Skin.Glyph(row.action, "close", 10):SetPoint("CENTER")
 			Skin.Tooltip(row.action, L.REMOVE_RUN)
 		end
 	end)
@@ -228,9 +228,8 @@ function Carnet.Build(window, anchor, width, height)
 	partsPanel.rule = Skin.Rule(partsPanel, false, 0.2)
 	partsPanel.rule:SetPoint("BOTTOMLEFT", partsPanel, "BOTTOMLEFT", 14, 96)
 	partsPanel.rule:SetPoint("RIGHT", partsPanel, "RIGHT", -14, 0)
-	partsPanel.total = Skin.Text(partsPanel, "GameTooltipHeaderText", "gold")
+	partsPanel.total = Skin.Caps(partsPanel, L.COL_PER_RUN)
 	partsPanel.total:SetPoint("TOPLEFT", partsPanel.rule, "BOTTOMLEFT", 0, -8)
-	partsPanel.total:SetText(L.COL_PER_RUN)
 	partsPanel.totalValue = Skin.Text(partsPanel, "GameTooltipText", "gold")
 	partsPanel.totalValue:SetPoint("TOPRIGHT", partsPanel.rule, "BOTTOMRIGHT", 0, -8)
 	partsPanel.note = Skin.Text(partsPanel, "GameTooltipTextSmall", "muted")
@@ -239,9 +238,7 @@ function Carnet.Build(window, anchor, width, height)
 	partsPanel.note:SetJustifyH("LEFT")
 	partsPanel.note:SetJustifyV("BOTTOM")
 	-- A book still empty (or off): what to do.
-	empty = Skin.Text(carnet, "GameTooltipText", "soft")
-	empty:SetPoint("TOP", carnet, "TOP", 0, -140)
-	empty:SetJustifyH("CENTER")
+	empty = Skin.Empty(carnet)
 	Carnet.Layout(width, height)
 	return carnet
 end
@@ -290,13 +287,13 @@ local function LayoutHead(width)
 		hourPanel:SetPoint("RIGHT", tourButton, "LEFT", -10, 0)
 		choices:SetPoint("RIGHT", hourPanel, "LEFT", -10, 0)
 		local words = VIEWS_H + 4 + (carnet.sub:GetHeight() or 14)
-		return math.max(HEAD_H, math.floor(words + 10))
+		return math.max(HEAD_H, math.floor(words + GAP))
 	end
 	local words = math.floor(VIEWS_H + 4 + (carnet.sub:GetHeight() or 14) + 8)
 	choices:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -words)
 	if places then hourPanel:SetPoint("LEFT", choices, "RIGHT", 10, 0) else hourPanel:SetPoint("TOPLEFT", carnet, "TOPLEFT", 0, -words) end
 	tourButton:SetPoint("LEFT", hourPanel, "RIGHT", 10, 0)
-	return words + 26 + 10
+	return words + Skin.BUTTON.small + GAP
 end
 
 -- Every piece for this room: the places as many rows as fit, the two panels under them (the runs' list taller, the
@@ -307,7 +304,10 @@ function Carnet.Layout(width, height)
 	laid.width, laid.height, laid.busy = width, height, true
 	carnet:SetSize(width, height)
 	headH = LayoutHead(width)
-	empty:SetWidth(math.max(120, math.min(width - 80, 620)))
+	-- (under the heading)
+	empty:ClearAllPoints()
+	empty:SetPoint("TOPLEFT", carnet, "TOPLEFT", 20, -(headH + Skin.EMPTY_TOP))
+	empty:SetPoint("TOPRIGHT", carnet, "TOPRIGHT", -20, -(headH + Skin.EMPTY_TOP))
 	ns.SessionsPage.Place(headH)
 	ns.SessionsPage.Layout(width, height - headH)
 	-- (the tiles only when the places and the panels keep their room)
@@ -396,7 +396,8 @@ local function DrawMain(mode, current)
 end
 
 local function DrawRuns(mode, current)
-	runsPanel.title:SetText((current.kind == "tour" and L.RUNS_OF_TOUR or L.RUNS_OF):format(tostring(current.place)))
+	local heading = (current.kind == "tour" and L.RUNS_OF_TOUR or L.RUNS_OF):format(tostring(current.place))
+	runsPanel.title:SetText(Skin.GameWindows() and heading or U.Upper(heading))
 	local runs = ns.BookRuns(ns.BookMe(), current.key)
 	local out = {}
 	for _, one in ipairs(current.outs or {}) do out[one.run] = true end
@@ -411,7 +412,7 @@ local function DrawRuns(mode, current)
 			frame:Fill({ key = tostring(run.start), name = When(run), color = special and { Skin.RGB("warn") } or { Skin.RGB("text") } }, false, {
 				group = L.RUN_GROUP:format(tonumber(run.size) or 1, tonumber(run.level) or 0), time = U.Duration(ns.RunSecs(run)),
 				gain = special and Skin.Colorize(gain, "warn") or gain,
-			}, nil, nil, "×", function() Remove(run, current) end)
+			}, nil, nil, "", function() Remove(run, current) end)
 		end
 	end
 	-- The exceptional runs, left out of the means: said, with what they would make.

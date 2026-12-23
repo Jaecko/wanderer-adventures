@@ -30,7 +30,7 @@ local function CardHeight() return 118 + math.floor(40 * (math.max(1, Skin.TextS
 local FACE, SLOT_W, DOTS = 46, 76, 16 -- (a member's round face; a place's column, its name under it; a free place's dots)
 local SOLO_H, SOLO_MORE, HEAD_H, NOTE_H = 30, 28, 36, 28
 local TALK_H = 46 -- (an ad of the chat, a candidate: two lines)
-local AGE_W, AGE_LEAST, FOOT_H = 260, 150, 30 -- (the age's room beside your listing; its least; a line of the foot)
+local AGE_W, AGE_LEAST, FOOT_H = 260, 150, Skin.BUTTON.main -- (the age's room beside your listing; its least; a line of the foot, as tall as "Sign up")
 local DARK = { 0.05, 0.04, 0.03 }
 -- (the leader's crown: the game's sign, else its old one)
 local CROWN, CROWN_FILE = "groupfinder-icon-leader", "Interface\\GroupFrame\\UI-Group-LeaderIcon"
@@ -318,7 +318,7 @@ local function DrawRoles()
 	local role = ns.Role()
 	for key, box in pairs(roleButtons) do
 		local count = PageNeeding(key)
-		box:Draw(key == role, count == nil and L.NOT_SEARCHED or count == 0 and L.ROLE_WANTED_NONE or U.Plural(count, L.ROLE_WANTED_ONE, L.ROLE_WANTED), (count or 0) > 0)
+		box:Draw(key == role, count == nil and "" or count == 0 and L.ROLE_WANTED_NONE or U.Plural(count, L.ROLE_WANTED_ONE, L.ROLE_WANTED), (count or 0) > 0)
 	end
 end
 
@@ -620,7 +620,7 @@ local function DrawBanner()
 	if (activity.size or 0) > 0 then levels = levels .. "      " .. L.SIZE_LINE:format(activity.size) end
 	banner.levels:SetText(levels)
 	local bucket = snapshot and snapshot.byActivity[activity.id]
-	banner.count:SetText(ns.Age(snapshot, activity.id) and CountLine(bucket) or L.NOT_SEARCHED)
+	banner.count:SetText(ns.Age(snapshot, activity.id) and CountLine(bucket) or "")
 	local role = ns.Role()
 	local need = snapshot and ns.Needing(bucket, role) or 0
 	banner.want:SetText(need > 0 and (RoleMarkup(role, 20) .. " " .. U.Plural(need, L.BANNER_WANT_ONE, L.BANNER_WANT)) or "")
@@ -816,7 +816,7 @@ local function Slot(card, index)
 		local r, g, b = U.ClassColor(spec.class)
 		if kind == "mine" then self.ring:SetVertexColor(Skin.RGB("gold", 1))
 		elseif r then self.ring:SetVertexColor(r, g, b, 1)
-		else self.ring:SetVertexColor(0.45, 0.42, 0.38, 1) end
+		else self.ring:SetVertexColor(Skin.RGB("muted", 0.7)) end
 		self.glow:SetVertexColor(Skin.RGB("gold", kind == "mine" and 0.3 or 0))
 		for _, dot in ipairs(self.dots) do dot:SetShown(kind == "free") end
 		local medal = crest and spec.role ~= nil
@@ -878,7 +878,7 @@ local function Card(index)
 		if not (result and result.leader) then return end
 		ns.Write(result.leader, Words(chosen[page] and ns.Activity(chosen[page])))
 	end, "main", 150)
-	card.join:SetHeight(32)
+	card.join:SetHeight(Skin.BUTTON.main)
 	card.join:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -12, 12)
 	-- (the bosses this group has already defeated, as the game says them)
 	card.down = Skin.Text(card, "GameTooltipTextSmall", "soft")
@@ -1236,12 +1236,6 @@ local function DrawList()
 	empty:SetShown(not searched and chosen[page] ~= nil and #listEntries == 0)
 end
 
-local function Scroll(delta)
-	listOffset = listOffset - delta
-	DrawList()
-	Skin.RefreshHover(list)
-end
-
 -- The foot ------------------------------------------------------------------------------------------------------------
 
 local function LanguageLabel()
@@ -1274,11 +1268,11 @@ local function DrawAge()
 	elseif why == "AFTER_FIGHT" or why == "HIDDEN_HERE" or why == "CANT_SEARCH" or why == "NO_PLACES" then words = Skin.Colorize(L[why], "warn")
 	elseif ns.failed then words = Skin.Colorize(L.FAILED, "warn")
 	elseif age then words = L.RESULTS_AGE:format(age)
-	else words = L.NOT_SEARCHED end
+	else words = "" end -- (nothing searched: the list says it)
 	local left = why == "WAIT" and Skin.Colorize(L.WAIT:format(wait), "muted") or ""
 	-- (under the big button: only what its own words do not say already)
-	local under = words == L.NOT_SEARCHED and left or words .. "  " .. left
-	if left ~= "" then words = words .. "  " .. left end
+	local under = words == "" and left or words .. "  " .. left
+	if left ~= "" then words = words == "" and left or words .. "  " .. left end
 	-- (the search on its way: the words with their dots coming and going, till the game answers or refuses)
 	local searching = not ns.refused and why == "SEARCHING"
 	if searching then
@@ -1441,7 +1435,7 @@ end
 -- The Filters button carries how many are on; "Show everything" only while some are.
 local function DrawFilters()
 	local count = ns.FilterCount()
-	filterButton:SetLabel(count > 0 and (L.FILTERS .. " (" .. count .. ")") or L.FILTERS)
+	filterButton:SetLabel(count > 0 and (L.FILTERS .. " · " .. count) or L.FILTERS)
 	-- (where the views leave it the room: the filters' card drops them all too)
 	local room = banner:GetWidth() - views:GetWidth() - filterButton:GetWidth() - 20
 	showAllButton:SetShown(count > 0 and filterButton:IsShown() and showAllButton:GetWidth() <= room)
@@ -1611,12 +1605,7 @@ local function Build(owner)
 	filter.clear:SetPoint("RIGHT", filter, "RIGHT", -3, 0)
 	filter.clear:Hide()
 	placeList = CreateFrame("Frame", nil, window)
-	placeList:EnableMouseWheel(true)
-	placeList:SetScript("OnMouseWheel", function(self, delta)
-		ScrollTiles(math.max(1, (tileStart[page] or 1) - delta))
-		Skin.RefreshHover(self)
-	end)
-	placeBar = Skin.ScrollBar(placeList, function(offset) ScrollTiles(math.floor(offset + 0.5) + 1) end)
+	placeBar = Skin.RowScroller(placeList, function(offset) ScrollTiles(offset + 1) end, { step = 1 })
 	placeBar:SetPoint("TOPRIGHT", placeList, "TOPRIGHT", 0, 0)
 	placeBar:SetPoint("BOTTOMRIGHT", placeList, "BOTTOMRIGHT", 0, 0)
 	tiles = {}
@@ -1627,24 +1616,22 @@ local function Build(owner)
 		Draw()
 	end)
 	views:SetPoint("TOPLEFT", banner, "BOTTOMLEFT", 0, -4)
-	filterButton = Skin.SmallButton(window, L.FILTERS, function(self) ToggleFilters(self) end, L.FILTERS_TIP, 24)
+	filterButton = Skin.SmallButton(window, L.FILTERS, function(self) ToggleFilters(self) end, L.FILTERS_TIP)
 	filterButton:SetPoint("TOPRIGHT", banner, "BOTTOMRIGHT", 0, -7)
 	showAllButton = Skin.SmallButton(window, L.FILTERS_CLEAR, function()
 		ns.FilterClear()
 		if filterCard and filterCard:IsShown() then FillFilters() end
 		Draw()
-	end, L.FILTERS_CLEAR_DESC, 24)
+	end, L.FILTERS_CLEAR_DESC)
 	showAllButton:SetPoint("RIGHT", filterButton, "LEFT", -6, 0)
 	window.place = ns.Place.Build(window)
 	-- The list: the groups' cards, then the players alone (the wheel, or the controller's stick, scrolls it).
 	list = CreateFrame("Frame", nil, window)
 	list:SetClipsChildren(true) -- (its last entry cut at its foot)
-	list:EnableMouseWheel(true)
-	list:SetScript("OnMouseWheel", function(_, delta) Scroll(delta) end)
-	bar = Skin.ScrollBar(window, function(offset)
-		listOffset = math.floor(offset + 0.5)
+	bar = Skin.RowScroller(list, function(offset)
+		listOffset = offset
 		DrawList()
-	end)
+	end, { parent = window, step = 1 })
 	bar:SetPoint("TOPLEFT", list, "TOPRIGHT", 6, 0)
 	bar:SetPoint("BOTTOMLEFT", list, "BOTTOMRIGHT", 6, 0)
 	-- (before any search: what the page waits for, and the button that asks)
@@ -1656,7 +1643,7 @@ local function Build(owner)
 	empty.words:SetJustifyH("CENTER")
 	empty.words:SetText(L.NOT_SEARCHED_LONG)
 	empty.search = Skin.Button(empty, L.SEARCH, Refresh, "main", 200)
-	empty.search:SetHeight(34)
+	empty.search:SetHeight(Skin.BUTTON.main)
 	empty.search:SetPoint("CENTER", empty, "CENTER", 0, 0)
 	Skin.Tooltip(empty.search, L.REFRESH_DESC)
 	empty.status = Skin.Text(empty, "GameTooltipText", "soft")
@@ -1846,7 +1833,7 @@ function WandererAdventures_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 39: the shared judge of items and the gear sources)
-	if (W.API or 1) < 43 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
+	if (W.API or 1) < 44 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
 	-- Everything brought in line with the settings: this one turned on or off, another profile.
 	local function Apply()
 		ns.Listen(ns.On())

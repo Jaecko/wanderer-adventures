@@ -14,7 +14,6 @@ ns.Place = Place
 local GAP = 12
 local FACE, BIG_FACE = 38, 52
 local HEAD = 84 -- (the chosen boss's heading, over its items)
-local BOSS_ROW, ITEM_ROW, QUEST_ROW = 52, 48, 42
 local MOST = 30 -- (rows made at most: as many as the greatest window shows)
 
 local window, area, bosses, card, items, quests
@@ -175,7 +174,7 @@ local function PaintItems()
 				row.name:SetPoint("RIGHT", row, "RIGHT", -(items.chanceRoom or 80), lift)
 			end
 			if chip then row.sub:SetPoint("LEFT", row.chip, "RIGHT", 8, 0) else row.sub:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2) end
-			row.sub:SetWidth(math.max(40, row:GetWidth() - (items.chanceRoom or 80) - ITEM_ROW - 10 - (chip and row.chip:GetWidth() + 8 or 0)))
+			row.sub:SetWidth(math.max(40, row:GetWidth() - (items.chanceRoom or 80) - Skin.ROW.rich - 10 - (chip and row.chip:GetWidth() + 8 or 0)))
 			row.sub:SetText(said)
 		end
 	end
@@ -280,7 +279,7 @@ function Place.Build(owner)
 	area = CreateFrame("Frame", nil, owner)
 	area:SetSize(600, 360)
 	area:Hide()
-	bosses = Skin.Table(area, { width = 230, rows = 6, most = MOST, rowHeight = BOSS_ROW, titles = false, icon = false, columns = {},
+	bosses = Skin.Table(area, { width = 230, rows = 6, most = MOST, rowHeight = Skin.ROW.rich, titles = false, icon = false, columns = {},
 		onClick = function(entry)
 			picked[place.map], items.offset = entry.boss.id, 0
 			Place.HideSheets()
@@ -317,7 +316,7 @@ function Place.Build(owner)
 		DrawCard(Chosen())
 	end, L.ONLY_BETTER_DESC)
 	card.rule = Skin.Rule(card, false, 0.14)
-	items = Skin.Table(card, { width = 330, rows = 4, most = MOST, rowHeight = ITEM_ROW, titles = false,
+	items = Skin.Table(card, { width = 330, rows = 4, most = MOST, rowHeight = Skin.ROW.rich, titles = false,
 		columns = { { key = "chance", width = 62 } }, onClick = function() end, onDraw = PaintItems })
 	items:EachRow(DressItem)
 	card.loading = Skin.Loading(card)
@@ -332,7 +331,7 @@ function Place.Build(owner)
 	card.none = Skin.Text(card, "GameTooltipText", "soft")
 	card.none:SetPoint("TOP", card.noneIcon, "BOTTOM", 0, -12)
 	card.none:SetJustifyH("CENTER")
-	quests = Skin.Table(area, { width = 600, rows = 6, most = MOST, rowHeight = QUEST_ROW, titles = false, icon = false, columns = {},
+	quests = Skin.Table(area, { width = 600, rows = 6, most = MOST, rowHeight = Skin.ROW.normal, titles = false, icon = false, columns = {},
 		onClick = function(entry)
 			local addon = Addon("WandererQuests")
 			if not addon then return end

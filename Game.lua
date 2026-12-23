@@ -48,7 +48,7 @@ function ns.WatchGameWindow()
 		point = { "BOTTOMRIGHT", "BOTTOMRIGHT", -34, 48 }, onClick = function() ns.Open() end,
 		text = function()
 			local count = ns.CandidateCount()
-			return count > 0 and (L.TITLE .. " (" .. count .. ")") or L.TITLE
+			return count > 0 and (L.TITLE .. " · " .. count) or L.TITLE
 		end,
 		shown = function()
 			local settings = ns.Settings()
