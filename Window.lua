@@ -572,6 +572,7 @@ local function Banner()
 	frame.want:SetPoint("BOTTOMLEFT", front, "BOTTOMLEFT", 20, 10)
 	frame.chip = Skin.Chip(front)
 	frame.chip:SetPoint("TOPRIGHT", front, "TOPRIGHT", -12, -12)
+	frame.access = ns.Access.Build(front)
 	-- (the height its words need: never one over another, whatever the size of the words)
 	function frame:Need()
 		local function Line(words, least) return math.max(least, words:GetHeight() or 0) end
@@ -597,6 +598,7 @@ local function DrawBanner()
 		banner.key = key
 		Skin.FadeIn(banner.scene)
 	end
+	banner.access:Draw(activity)
 	ns.PlaceArt(banner.art, activity or { category = Category() }, banner.artW / (bannerH - 2))
 	if not activity then
 		banner.art:SetAlpha(0.5)
@@ -1808,6 +1810,13 @@ function ns.Open(pageKey)
 	if pageKey and (ns.CATEGORIES[pageKey] or OwnArea(pageKey)) then page = pageKey end
 	window:Open()
 end
+-- The place shown, on a boss of its own (from its banner: the one who has the key).
+function ns.ShowBoss(activity, boss)
+	view = "bosses"
+	ns.Place.Pick(activity, boss)
+	Draw()
+end
+
 -- A place of a page opened on what it shows ("groups", "bosses", "quests"), a boss chosen (from Wanderer Outfits).
 function ns.OpenPlace(pageKey, id, what, boss)
 	if not ns.On() then return SayOff() end
@@ -1843,6 +1852,7 @@ function ns.Init()
 	local function Apply()
 		ns.Listen(ns.On())
 		ns.Loot.Listen(ns.On())
+		ns.Access.Listen(ns.On())
 		if not ns.On() and window then window:Hide() end
 		ns.CandidatesCheck()
 		ns.RefreshGameButton()
@@ -1890,6 +1900,7 @@ function ns.Init()
 	ns.Loot.Init()
 	ns.InitGearOffers()
 	ns.Loot.Listen(ns.On())
+	ns.Access.Listen(ns.On())
 	ns.BookListen()
 	ns.HookSearch()
 	ns.AdsAttach()
