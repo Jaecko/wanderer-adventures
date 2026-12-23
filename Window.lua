@@ -30,7 +30,7 @@ local function CardHeight() return 118 + math.floor(40 * (math.max(1, Skin.TextS
 local FACE, SLOT_W, DOTS = 46, 76, 16 -- (a member's round face; a place's column, its name under it; a free place's dots)
 local SOLO_H, SOLO_MORE, HEAD_H, NOTE_H = 30, 28, 36, 28
 local TALK_H = 46 -- (an ad of the chat, a candidate: two lines)
-local AGE_W, AGE_LEAST, FOOT_H = 260, 150, Skin.BUTTON.main -- (the age's room beside your listing; its least; a line of the foot, as tall as "Sign up")
+local AGE_W, AGE_LEAST, FOOT_H = 260, 150, (Skin.BUTTON or { main = 36 }).main -- (the age's room beside your listing; its least; a line of the foot, as tall as "Sign up")
 local DARK = { 0.05, 0.04, 0.03 }
 -- (the leader's crown: the game's sign, else its old one)
 local CROWN, CROWN_FILE = "groupfinder-icon-leader", "Interface\\GroupFrame\\UI-Group-LeaderIcon"
