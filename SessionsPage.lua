@@ -115,7 +115,7 @@ local function Line()
 end
 
 -- A column being filled, from the top: its place, its width, how far down it is.
-local function Column(x, width, y) return { x = x, width = width, y = y or 0 } end
+local function Column(x, width) return { x = x, width = width, y = 0 } end
 
 local function Put(column, height, after)
 	local line = lines[used]
@@ -220,7 +220,7 @@ local function DrawPlaces(column, session)
 	if not session.places[1] then return end
 	Head(column, L.SESSION_PLACES)
 	for _, place in ipairs(session.places) do
-		Row(column, { label = Skin.Colorize(U.Hour(place.at) .. "  ", "muted") .. place.name, amount = ns.Duration(ns.Sessions.PlaceSecs(session, place)) })
+		Row(column, { label = Skin.Colorize(U.Hour(place.at) .. "  ", "muted") .. place.name, amount = U.Duration(ns.Sessions.PlaceSecs(session, place)) })
 	end
 end
 
@@ -231,8 +231,8 @@ local function DrawDetails(session)
 	panel.title:SetText(Day(session) .. ", " .. Hours(session))
 	panel.title:SetTextColor(Skin.RGB(live and "good" or "gold"))
 	panel.net:SetText(Signed(net))
-	local said = { L.TILE_PER_HOUR:format(Money(secs > 0 and net / secs * 3600 or 0)), L.SESSION_PLAYED:format(ns.Duration(secs)) }
-	if (session.away or 0) >= 60 then said[#said + 1] = L.SESSION_AWAY:format(ns.Duration(session.away)) end
+	local said = { L.TILE_PER_HOUR:format(Money(secs > 0 and net / secs * 3600 or 0)), L.SESSION_PLAYED:format(U.Duration(secs)) }
+	if (session.away or 0) >= 60 then said[#said + 1] = L.SESSION_AWAY:format(U.Duration(session.away)) end
 	panel.sub:SetText(table.concat(said, " · "))
 	forget:SetShown(not live)
 	forget.session = session
@@ -335,12 +335,12 @@ local function DrawTiles()
 	local S = ns.Sessions
 	local now, week = S.Current(), S.Lately(7)
 	if now then
-		tiles[1]:Set(L.SESSION_TILE_NOW, Signed(S.Net(now)), L.SESSION_PLAYED:format(ns.Duration(S.Secs(now))), "gold")
+		tiles[1]:Set(L.SESSION_TILE_NOW, Signed(S.Net(now)), L.SESSION_PLAYED:format(U.Duration(S.Secs(now))), "gold")
 	else
 		tiles[1]:Set(L.SESSION_TILE_NOW, L.NOTHING, "")
 	end
 	tiles[2]:Set(L.SESSION_TILE_WEEK, Signed(week.net), U.Plural(week.count, L.SESSION_COUNT_ONE, L.SESSION_COUNT) .. " · "
-		.. L.SESSION_PLAYED:format(ns.Duration(week.secs)))
+		.. L.SESSION_PLAYED:format(U.Duration(week.secs)))
 	tiles[3]:Set(L.SESSION_TILE_BEST, week.best and GotName(week.best) or L.NOTHING, week.best and Money(week.bestCopper) or "")
 end
 
@@ -356,7 +356,7 @@ function Page.Paint()
 		else
 			local live = one == ns.Sessions.Current()
 			row:Fill({ session = one, name = Day(one), color = { Skin.RGB(live and "good" or "text") } }, one == session,
-				{ net = Signed(ns.Sessions.Net(one)) }, Hours(one) .. " · " .. ns.Duration(ns.Sessions.Secs(one)), live and "green" or "grey")
+				{ net = Signed(ns.Sessions.Net(one)) }, Hours(one) .. " · " .. U.Duration(ns.Sessions.Secs(one)), live and "green" or "grey")
 		end
 	end
 	DrawDetails(session)

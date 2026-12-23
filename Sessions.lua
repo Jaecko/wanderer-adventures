@@ -121,7 +121,7 @@ local function Add(session, sign, key, amount)
 	end
 end
 
-local function Count(session, key, n) session.n[key] = (session.n[key] or 0) + (n or 1) end
+local function Count(session, key) session.n[key] = (session.n[key] or 0) + 1 end
 
 -- Where you are --------------------------------------------------------------------------------------------------------
 
@@ -393,20 +393,16 @@ end
 
 -- A letter ----------------------------------------------------------------------------------------------------------------
 
-local patterns
-local function Patterns()
-	patterns = patterns or { cod = U.FormatPattern(rawget(_G, "COD_PAYMENT")),
-		back = { U.FormatPattern(rawget(_G, "AUCTION_OUTBID_MAIL_SUBJECT")), U.FormatPattern(rawget(_G, "AUCTION_REMOVED_MAIL_SUBJECT")) } }
-	return patterns
-end
+local paidOnDelivery -- (the subject of a letter paid on delivery, as a pattern)
 
 local function OnTakeMoney(index)
 	if not current then return end
 	local _, _, _, subject, money, _, _, _, _, returned, _, canReply = Safe(GetInboxHeaderInfo, index)
 	money, subject = tonumber(Clean(money)), Clean(subject)
 	if not money or money <= 0 then return end
-	local kind, item, _, _, _, _, _, _, _, _, count = Safe(rawget(_G, "GetInboxInvoiceInfo"), index)
-	if Clean(kind) == "seller" then
+	local kind, canceled = U.AuctionLetter(index)
+	if kind == "sold" then
+		local _, item, _, _, _, _, _, _, _, _, count = Safe(rawget(_G, "GetInboxInvoiceInfo"), index)
 		item, count = Clean(item), math.max(1, tonumber(Clean(count)) or 1)
 		return Hint(1, "auction", money, 15, function(amount)
 			if not current then return end
@@ -414,12 +410,9 @@ local function OnTakeMoney(index)
 			Sold(function(entry) return item ~= nil and U.ItemName(entry.id) == item end, count, "auction", amount / count)
 		end)
 	end
-	local known = Patterns()
-	subject = type(subject) == "string" and subject or ""
-	for _, pattern in pairs(known.back) do
-		if subject:match(pattern) then return Hint(1, "refund", money, 15) end
-	end
-	if known.cod and subject:match(known.cod) then return Hint(1, "other", money, 15) end
+	if kind == "outbid" or canceled then return Hint(1, "refund", money, 15) end
+	paidOnDelivery = paidOnDelivery or U.FormatPattern(rawget(_G, "COD_PAYMENT"))
+	if paidOnDelivery and type(subject) == "string" and subject:match(paidOnDelivery) then return Hint(1, "other", money, 15) end
 	Hint(1, (Clean(canReply) or Clean(returned)) and "moved" or "other", money, 15)
 end
 
@@ -601,7 +594,7 @@ function Sessions.Listen()
 	local on = Sessions.On()
 	if on == listening then return end
 	listening = on
-	for _, event in ipairs(EVENTS) do pcall(on and frame.RegisterEvent or frame.UnregisterEvent, frame, event) end
+	U.Hear(frame, EVENTS, on and true or false)
 	if on then
 		Hook()
 		if entered or Safe(IsLoggedIn) then

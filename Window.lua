@@ -93,14 +93,14 @@ local function Disc(owner, size, layer, sublevel)
 end
 
 -- A frame of two pixels around owner (its pieces shown together).
-local function Frame2(owner, role)
+local function Frame2(owner)
 	local lines = {}
 	for index, points in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
 		local line = owner:CreateTexture(nil, "OVERLAY")
 		line:SetPoint(points[1])
 		line:SetPoint(points[2])
 		if index <= 2 then line:SetHeight(2) else line:SetWidth(2) end
-		line:SetColorTexture(Skin.RGB(role or "gold", 1))
+		line:SetColorTexture(Skin.RGB("gold", 1))
 		lines[index] = line
 	end
 	function lines.Show(on) for _, line in ipairs(lines) do line:SetShown(on and true or false) end end
@@ -1407,7 +1407,7 @@ local function DrawViews()
 		viewsSig = signature
 		local choices = { { "groups", L.VIEW_GROUPS } }
 		if has.bosses then choices[#choices + 1] = { "bosses", L.VIEW_BOSSES } end
-		if has.quests then choices[#choices + 1] = { "quests", L.VIEW_QUESTS } end
+		if has.quests then choices[#choices + 1] = { "quests", L.QUESTS } end
 		views:SetList(choices)
 	end
 	local snapshot = ns.Snapshot(Category())
@@ -1502,7 +1502,7 @@ local function FillLanguages()
 	end
 	local note = L.LANG_NOTE
 	if #languages <= 1 then note = L.LANG_NONE_OFFERED
-	elseif choice.mode == "mine" and not ns.LanguageSet() then note = L.LANG_NONE end
+	elseif choice.mode == "mine" and not ns.LanguageSet() then note = L.GROUPLANG_NONE end
 	languageCard:Fill({ title = L.LANG_TITLE, now = LanguageLabel(), rows = rows, note = note, minWidth = 240 })
 end
 
@@ -1669,7 +1669,7 @@ local function Build(owner)
 	-- The foot, quiet: the languages, Refresh and the age on the left; your listing on the right
 	-- (laid by LayoutFoot: one line or two).
 	footRule = Skin.Rule(window, false, 0.1)
-	languageButton = Skin.SmallButton(window, LanguageLabel(), function(self) ToggleLanguages(self) end, L.LANG_DESC, FOOT_H)
+	languageButton = Skin.SmallButton(window, LanguageLabel(), function(self) ToggleLanguages(self) end, L.GROUPLANG_TIP, FOOT_H)
 	refreshButton = Skin.SmallButton(window, L.REFRESH, Refresh, L.REFRESH_DESC, FOOT_H)
 	guildButton = Skin.SmallButton(window, "", function(self)
 		local guild, place = rawget(_G, "WandererGuilds"), self.place
@@ -1834,7 +1834,6 @@ ns.Refresh = Refresh -- (tests)
 ns.Tiles = function() return tiles end -- (tests)
 ns.Cards = function() return cards, solos, talks end -- (tests)
 ns.Banner = function() return banner end -- (tests)
-ns.RoleTiles = function() return roleButtons end -- (tests)
 ns.View = function(key) if key then view = key Draw() end return views end -- (tests)
 
 -- Init ---------------------------------------------------------------------------------------------------------------
@@ -1847,7 +1846,7 @@ function WandererAdventures_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 39: the shared judge of items and the gear sources)
-	if (W.API or 1) < 39 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 43 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
 	-- Everything brought in line with the settings: this one turned on or off, another profile.
 	local function Apply()
 		ns.Listen(ns.On())

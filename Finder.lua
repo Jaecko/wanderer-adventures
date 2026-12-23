@@ -565,7 +565,7 @@ local LISTENED = { "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FAILED",
 
 -- Heard while the addon is on; let go when it is turned off.
 function ns.Listen(on)
-	for _, event in ipairs(LISTENED) do pcall(on and events.RegisterEvent or events.UnregisterEvent, events, event) end
+	U.Hear(events, LISTENED, on and true or false)
 end
 
 events:SetScript("OnEvent", function(_, event, ...)

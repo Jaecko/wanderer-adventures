@@ -43,28 +43,10 @@ local laid = {} -- (the room last given, and the height the notes took then)
 
 -- Words -------------------------------------------------------------------------------------------------------------
 
-local function Duration(secs)
-	local minutes = math.max(1, math.floor((tonumber(secs) or 0) / 60 + 0.5))
-	if minutes < 60 then return L.DUR_MIN:format(minutes) end
-	return L.DUR_HOUR:format(math.floor(minutes / 60), minutes % 60)
-end
-ns.Duration = Duration
-
--- The number of the day of a moment (days only differ by one: a calendar's count, no clock in it).
-local function DayNumber(at)
-	local d = date("*t", at)
-	local year, month = d.year, d.month
-	if month <= 2 then year, month = year - 1, month + 12 end
-	return 365 * year + math.floor(year / 4) - math.floor(year / 100) + math.floor(year / 400) + math.floor((153 * (month - 3) + 2) / 5) + d.day
-end
-
 local function When(run)
 	local now = ns.Now()
 	local at = tonumber(run.start) or now
-	local days = DayNumber(now) - DayNumber(at)
-	if days <= 0 then return L.TODAY end
-	if days == 1 then return L.YESTERDAY end
-	return U.ShortDate(at)
+	return U.DayWord(at, now) or U.ShortDate(at)
 end
 ns.When = When
 
@@ -223,7 +205,7 @@ function Carnet.Build(window, anchor, width, height)
 	runsTable = Skin.Table(runsPanel, {
 		width = 100, rows = RUN_ROWS, most = RUN_MOST, rowHeight = RUN_ROW, icon = false, nameTitle = L.COL_WHEN, action = 28, nameLeast = 80,
 		columns = {
-			{ key = "group", title = L.COL_GROUP, width = 84, justify = "LEFT", drop = 2 }, { key = "time", title = L.COL_TIME, width = 70, drop = 1 },
+			{ key = "group", title = L.GROUP, width = 84, justify = "LEFT", drop = 2 }, { key = "time", title = L.COL_TIME, width = 70, drop = 1 },
 			{ key = "gain", title = L.COL_GAIN, width = 120 },
 		},
 		onClick = function() end,
@@ -384,7 +366,7 @@ local function DrawTiles(mode)
 		money = money + row.all.perRun[mode] * row.runs
 	end
 	tiles[1]:Set(L.TILE_BEST, PlaceName(best), L.TILE_PER_HOUR:format(Money(best.perHour[mode])), "gold")
-	tiles[2]:Set(L.TILE_RUNS, tostring(runs), L.TILE_TIME:format(Duration(secs)))
+	tiles[2]:Set(L.TILE_RUNS, tostring(runs), L.TILE_TIME:format(U.Duration(secs)))
 	tiles[3]:Set(L.TILE_MONEY, Money(money), L.TILE_PER_HOUR:format(Money(secs > 0 and money / secs * 3600 or 0)))
 end
 
@@ -402,7 +384,7 @@ local function DrawMain(mode, current)
 			-- (under the name: its details, one run alone said first)
 			local once = row.runs == 1 and Skin.Colorize(L.ONE_RUN, "warn") .. " · " or ""
 			frame:Fill({ key = row.key, name = name, color = { Skin.RGB("text") } }, row == current, {
-				runs = tostring(row.runs), avg = Duration(row.avg), run = Money(row.perRun[mode]),
+				runs = tostring(row.runs), avg = U.Duration(row.avg), run = Money(row.perRun[mode]),
 				hour = rank == 1 and Skin.Colorize(hour, "gold") or hour,
 				gather = gather > 0 and Money(gather) or Skin.Colorize(L.NOTHING, "muted"),
 			}, once .. Detail(row), "grey")
@@ -427,7 +409,7 @@ local function DrawRuns(mode, current)
 			local special = out[run]
 			local gain = Money(ns.RunValues(run)[mode])
 			frame:Fill({ key = tostring(run.start), name = When(run), color = special and { Skin.RGB("warn") } or { Skin.RGB("text") } }, false, {
-				group = L.RUN_GROUP:format(tonumber(run.size) or 1, tonumber(run.level) or 0), time = Duration(ns.RunSecs(run)),
+				group = L.RUN_GROUP:format(tonumber(run.size) or 1, tonumber(run.level) or 0), time = U.Duration(ns.RunSecs(run)),
 				gain = special and Skin.Colorize(gain, "warn") or gain,
 			}, nil, nil, "×", function() Remove(run, current) end)
 		end

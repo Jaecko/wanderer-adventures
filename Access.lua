@@ -81,7 +81,7 @@ end
 local function Line(lines, words, role) lines[#lines + 1] = { words, Skin.RGB(role) } end
 local function QuestLine(lines, quest)
 	local title = Clean(Safe(C_QuestLog and C_QuestLog.GetTitleForQuestID, quest))
-	if title and title ~= "" then Line(lines, L.ACCESS_BY_QUEST:format(title), "text") end
+	if title and title ~= "" then Line(lines, L.QUEST_NAMED:format(title), "text") end
 end
 
 local function EntranceTip(said, activity)

@@ -85,7 +85,7 @@ local function MakeLine()
 	line.avgLabel, line.avg = Row("muted")
 	line.hourLabel = Skin.Text(line, "GameTooltipTextSmall", "good")
 	line.gainLabel:SetText(L.LINE_GAINED)
-	if not (W.PlaceApply and W.PlaceApply("adventuresRunLine", line)) then
+	if not (W.PlaceApply("adventuresRunLine", line)) then
 		local spot = DefaultPlace()
 		line:SetPoint(spot[1], UIParent, spot[2], spot[3], spot[4])
 	end
@@ -124,7 +124,7 @@ local function Update()
 	line.avgLabel:SetShown(row ~= nil)
 	line.avg:SetShown(row ~= nil)
 	if row then
-		line.avgLabel:SetText(L.LINE_AVERAGE:format(ns.Duration(secs)))
+		line.avgLabel:SetText(L.LINE_AVERAGE:format(U.Duration(secs)))
 		line.avg:SetText(Money(row.perHour[mode] * secs / 3600))
 	end
 	line.hourLabel:SetText(ns.HourText())
@@ -229,7 +229,7 @@ local function ShowCard(run)
 	card.run = run
 	card.padWaits = true -- (it comes alone: it never takes the controller)
 	card.title:SetText((run.kind == "tour" and L.CARD_TITLE_TOUR or L.CARD_TITLE):format(tostring(run.place)))
-	card.sub:SetText(ns.Duration(secs) .. " · " .. ((tonumber(run.size) or 1) > 1 and L.GROUP_OF:format(run.size) or L.ALONE))
+	card.sub:SetText(U.Duration(secs) .. " · " .. ((tonumber(run.size) or 1) > 1 and L.GROUP_OF:format(run.size) or L.ALONE))
 	local good = before and hour > before.perHour[mode]
 	card.boxes[1]:Set(L.CARD_THIS, Money(values[mode]))
 	card.boxes[2]:Set(L.COL_PER_HOUR, good and Skin.Colorize(Money(hour), "good") or Money(hour))
