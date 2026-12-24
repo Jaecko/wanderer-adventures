@@ -5,6 +5,7 @@ local L = ns.L
 -- the game's dungeons, then of its raids, its chance, its page and the groups that go there. Judged by who asks.
 
 local W = Wanderer
+local U = W and W.Util
 
 -- Groups of the last search with a free place for your role, for a place (nil: not searched, or none). Nothing is searched here.
 local function Groups(category, activity)
@@ -43,7 +44,29 @@ local function Offers(page, words, most)
 	return list
 end
 
+-- At the door of a dungeon or a raid: the pieces of your gear plan its bosses have, still to get, each with its boss.
+local DOOR_MOST = 4
+local function Door(map)
+	local plan = ns.On() and W.GearPlan()
+	if not (plan and map) then return nil end
+	local list, seen = {}, {}
+	for _, boss in ipairs(ns.Loot.Bosses(map)) do
+		for _, item in ipairs(boss.items) do
+			if plan.has(item.id) and not seen[item.id] and U.ItemCount(item.id, true) == 0 then
+				seen[item.id] = true
+				list[#list + 1] = ("%s (%s)"):format((U.ItemLabel(item.id)), boss.name)
+			end
+		end
+	end
+	if not list[1] then return nil end
+	local more = #list - DOOR_MOST
+	if more > 0 then list = { unpack(list, 1, DOOR_MOST) } list[#list + 1] = "+" .. more end
+	return L.PLAN_DOOR:format(table.concat(list, ", "))
+end
+
 function ns.InitGearOffers()
+	W.ThresholdLine(Door, "gearPlan")
+	W.OnGearPlan(ns.Changed)
 	W.RegisterGearSource("boss", { addon = L.ADDON, offers = function(most) return Offers("dungeons", L.NEXT_FROM, most) end })
 	W.RegisterGearSource("raid", { addon = L.ADDON, offers = function(most) return Offers("raids", L.NEXT_FROM_RAID, most) end })
 end

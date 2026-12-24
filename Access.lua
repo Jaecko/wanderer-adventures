@@ -21,11 +21,14 @@ local saved = {} -- instance's map -> your run under way: { ends (GetTime), down
 
 -- The entrance ------------------------------------------------------------------------------------------------------------
 
+-- (also the page of the ways in, AccessPage.lua)
 -- Who has an item: { quest, boss (its encounter), at (the place's map), pick (the lockpicking that does without it) }.
 local function Source(item)
 	local key = ns.KEYS[item] or NONE
 	return { quest = key.horde and U.Stand().side == HORDE and key.horde or key.quest, boss = key.boss, at = key.at, pick = key.pick }
 end
+
+Access.Source = Source
 
 local function QuestDone(quest) return Clean(Safe(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, quest)) and true or false end
 

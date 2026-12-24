@@ -34,10 +34,11 @@ local AGE_W, AGE_LEAST, FOOT_H = 260, 150, (Skin.BUTTON or { main = 36 }).main -
 local DARK = { 0.05, 0.04, 0.03 }
 -- (the leader's crown: the game's sign, else its old one)
 local CROWN, CROWN_FILE = "groupfinder-icon-leader", "Interface\\GroupFrame\\UI-Group-LeaderIcon"
--- (the first two: Wanderer's shared words; the carnet is the run book's page, Carnet.lua: no group search runs there)
-local PAGES = { { "dungeons", "DUNGEONS" }, { "raids", "RAIDS" }, { "quests", "TAB_QUESTS" }, { "carnet", "TAB_BOOK" } }
--- The pages with an area of their own (the run book), in the place of the search's pieces.
-local function Areas() return { carnet = ns.Carnet } end
+-- (the first two: Wanderer's shared words; the carnet is the run book's page, Carnet.lua, access the ways in, AccessPage.lua:
+-- no group search runs on either)
+local PAGES = { { "dungeons", "DUNGEONS" }, { "raids", "RAIDS" }, { "quests", "TAB_QUESTS" }, { "carnet", "TAB_BOOK" }, { "access", "TAB_ACCESS" } }
+-- The pages with an area of their own (the run book, the ways in), in the place of the search's pieces.
+local function Areas() return { carnet = ns.Carnet, access = ns.AccessPage } end
 local function OwnArea(key) return Areas()[key] end
 local ICON = { TANK = "groupfinder-icon-role-large-tank", HEALER = "groupfinder-icon-role-large-heal", DAMAGER = "groupfinder-icon-role-large-dps" }
 local MICRO = { TANK = "groupfinder-icon-role-micro-tank", HEALER = "groupfinder-icon-role-micro-heal", DAMAGER = "groupfinder-icon-role-micro-dps" }
@@ -322,9 +323,9 @@ local function DrawRoles()
 	end
 end
 
--- The heading: how many groups want you; the run book's page, its name.
+-- The heading: how many groups want you; a page with an area of its own, its name.
 local function DrawHeading()
-	if OwnArea(page) then return window.title:SetText(L.TAB_BOOK) end
+	if OwnArea(page) then return window.title:SetText(page == "carnet" and L.TAB_BOOK or L.TAB_ACCESS) end
 	local count = PageNeeding(ns.Role()) or 0
 	window.title:SetText(count > 0 and U.Plural(count, L.BANNER_WANT_ONE, L.BANNER_WANT) or L.HEAD_FIND)
 end
@@ -1420,7 +1421,7 @@ local function DrawViews()
 	return shown, activity
 end
 
--- The carnet page lays its own area over the search's: those pieces put away, and back with the other pages.
+-- A page with its own area lays it over the search's: those pieces put away, and back with the other pages.
 local function ShowSearch(shown)
 	for _, part in ipairs(searchParts) do part:SetShown(shown) end
 	window.searchShown = shown
@@ -1574,7 +1575,7 @@ local function Build(owner)
 	window.rule = rule
 	local pageList = {}
 	for _, entry in ipairs(PAGES) do
-		if entry[1] ~= "carnet" or ns.Carnet then pageList[#pageList + 1] = { entry[1], L[entry[2]] } end
+		if ns.CATEGORIES[entry[1]] or OwnArea(entry[1]) then pageList[#pageList + 1] = { entry[1], L[entry[2]] } end
 	end
 	tabs = Skin.Tabs(window, pageList, function(key)
 		page = key
@@ -1679,8 +1680,8 @@ local function Build(owner)
 	if game and (window.help or window.cog) then gameWindow:SetPoint("RIGHT", window.help or window.cog, "LEFT", -6, 0)
 	else gameWindow:SetPoint("TOPRIGHT", window, "TOPRIGHT", -(margin + 54), -margin + 2) end
 	ns.GameOpener(gameWindow, "WandererAdventuresGameWindow", window)
-	-- The carnet's own area, in the place of the search's pieces (which it hides).
-	if ns.Carnet then ns.Carnet.Build(window, rule, FIRST_W - 2 * margin, FIRST_H - RuleTop(margin) - 26 - margin) end
+	-- The pages' own areas, in the place of the search's pieces (which they hide).
+	for _, module in pairs(Areas()) do module.Build(window, rule, FIRST_W - 2 * margin, FIRST_H - RuleTop(margin) - 26 - margin) end
 	searchParts = { placeList, banner, views, filter, list, signUp, languageButton, refreshButton, ageText, mineText, footRule, filterButton }
 	for _, button in pairs(roleButtons) do searchParts[#searchParts + 1] = button end
 	searchStates = { bar, showAllButton }
@@ -1762,7 +1763,7 @@ local function Layout(self, w, h)
 	footRule:SetPoint("TOPLEFT", self.rule, "BOTTOMLEFT", 0, -(top + body + 12))
 	footRule:SetPoint("RIGHT", self, "RIGHT", -margin, 0)
 	empty.words:SetWidth(math.min(400, listW - 40))
-	if ns.Carnet then ns.Carnet.Layout(inner, h - ruleTop - 10 - 16 - margin) end
+	for _, module in pairs(Areas()) do module.Layout(inner, h - ruleTop - 10 - 16 - margin) end
 	if not self:IsShown() then return end
 	local signature = table.concat({ tileCount, tileW, bannerH, listW, listH, perLine }, ":")
 	if signature == drawnSig then return end
@@ -1833,7 +1834,7 @@ function WandererAdventures_Toggle() if ns.ready then ns.Toggle() end end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 39: the shared judge of items and the gear sources)
-	if (W.API or 1) < 45 then return W.Print(L.NEEDS_WANDERER) end -- (45: the windows' own settings from their cog)
+	if (W.API or 1) < 46 then return W.Print(L.NEEDS_WANDERER) end -- (46: the gear plan, the line at a dungeon's door)
 	-- Everything brought in line with the settings: this one turned on or off, another profile.
 	local function Apply()
 		ns.Listen(ns.On())

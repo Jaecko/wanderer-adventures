@@ -164,6 +164,8 @@ local function PaintItems()
 			one and { chance = ChanceWords(one.item) }, one and BetterWords(judged), "green")
 		if one then
 			local said = KindWords(judged.id)
+			local plan = W.GearPlan()
+			if plan and plan.has(judged.id) then said = Both(Skin.Colorize(L.PLAN_IN, "gold"), said) end
 			if one.item.found then said = Both(said, L.SEEN_TIMES:format(one.item.found)) end
 			row.sub:ClearAllPoints()
 			local chip = row.chip:IsShown()
@@ -316,8 +318,21 @@ function Place.Build(owner)
 		DrawCard(Chosen())
 	end, L.ONLY_BETTER_DESC)
 	card.rule = Skin.Rule(card, false, 0.14)
+	-- (a click: into the gear plan, or out of it)
+	local function InPlan(entry)
+		local plan = W.GearPlan()
+		return plan, plan and plan.has(entry.id)
+	end
 	items = Skin.Table(card, { width = 330, rows = 4, most = MOST, rowHeight = Skin.ROW.rich, titles = false,
-		columns = { { key = "chance", width = 62 } }, onClick = function() end, onDraw = PaintItems })
+		columns = { { key = "chance", width = 62 } }, onClick = function(entry)
+			local plan, inside = InPlan(entry)
+			if not plan then return end
+			local boss = Chosen()
+			plan.set(entry.id, not inside, { from = place.name, note = boss and boss.name })
+		end, linkTip = function(entry)
+			local plan, inside = InPlan(entry)
+			return plan and { inside and L.PLAN_CLICK_OUT or L.PLAN_CLICK } or nil
+		end, onDraw = PaintItems })
 	items:EachRow(DressItem)
 	card.loading = Skin.Loading(card)
 	card.loading:SetPoint("TOP", card, "TOP", 0, -(HEAD + 60))
