@@ -1,7 +1,7 @@
 # Wanderer Adventures
 
 Find a group, and know what your runs bring in. Made for World of Warcraft Forever.
-An extension of [Wanderer](https://github.com/Jaecko/wanderer): it needs Wanderer 1.4.253 or later.
+A module of [Wanderer](https://github.com/Jaecko/wanderer): it comes with it, in the same download and with the same version.
 
 - Its own window (/wadventures, Wanderer's menu, your group finder key): dungeons first, the places at your level, their groups and free places per role.
 - A private message ready to send, the players alone to invite, the languages you search. A search only when you click.
@@ -11,4 +11,4 @@ An extension of [Wanderer](https://github.com/Jaecko/wanderer): it needs Wandere
 
 Free software under the GNU GPL v3 or later.
 
-Download: [CurseForge](https://www.curseforge.com/wow/addons/wanderer-adventures). More on [wanderer-addon.com](https://wanderer-addon.com).
+Comes with [Wanderer](https://www.curseforge.com/wow/addons/wanderer), in the same download. More on [wanderer-addon.com](https://wanderer-addon.com).
